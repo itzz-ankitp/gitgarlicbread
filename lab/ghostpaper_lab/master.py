@@ -64,7 +64,7 @@ class Master:
 
     # ------------------------------------------------------------------ vault / console lock
     def initialised(self) -> bool:
-        return self.vault_path.exists()
+        return self.vault_path.exists() or any((u.parent / V.USB_VAULT).exists() for u in V.find_usb_keys())
 
     def unlock(self, passphrase: str, usb: str | None = None) -> str:
         cands = [Path(usb)] if usb else V.find_usb_keys()
@@ -72,8 +72,16 @@ class Master:
             raise Refused(400, "NO_USB", "insert the lab key pendrive")
         last = None
         for c in cands:
+            vp = V.vault_for(self.vault_path, c)
+            if not vp:
+                last = V.VaultError("NO_VAULT", "this pendrive has no lab vault - run gp-lab-master init")
+                continue
             try:
-                v = V.open_vault(self.vault_path, c, passphrase)
+                v = V.open_vault(vp, c, passphrase)
+                if vp != self.vault_path:  # first unlock on this PC: adopt the pendrive's vault
+                    write_private(self.vault_path, vp.read_text())
+                    v.path = self.vault_path
+                    self.ledger.append("LAB_ADOPTED", {"lab_id": v.header["lab_id"], "usb_id": v.header["usb_id"]})
                 break
             except V.VaultError as e:
                 last = e
@@ -707,7 +715,7 @@ def serve(ddir: Path, admin_port=ADMIN_PORT, node_port=NODE_API_PORT, beacon=Tru
     return m
 
 
-def init(ddir: Path, usb_dir: Path, passphrase: str, lab_name: str, centre_keyfile: dict | None = None) -> dict:
+def init(ddir: Path, usb_dir: Path, passphrase: str, lab_name: str, centre_keyfile: dict | None = None, portable: bool = False) -> dict:
     ddir = Path(ddir)
     ddir.mkdir(parents=True, exist_ok=True)
     os.chmod(ddir, 0o700)
@@ -717,7 +725,7 @@ def init(ddir: Path, usb_dir: Path, passphrase: str, lab_name: str, centre_keyfi
     if centre_keyfile:
         k = centre_keyfile
         secrets["centre"] = {"centre_id": int(k["centre_id"]), "code": k.get("id", ""), **{x: k[x] for x in ("ed25519_sk", "ed25519_pk", "x25519_sk", "x25519_pk")}}
-    h = V.create(ddir / "vault.json", Path(usb_dir), passphrase, secrets["lab_id"], secrets)
+    h = V.create(ddir / "vault.json", Path(usb_dir), passphrase, secrets["lab_id"], secrets, portable=portable)
     L.Ledger(ddir / "ledger.jsonl").append("LAB_INITIALISED", {"lab_id": secrets["lab_id"], "lab_name": lab_name, "usb_id": h["usb_id"],
                                                                "tls_fingerprint": net.cert_fingerprint(cert)})
     return {"lab_id": secrets["lab_id"], "usb_id": h["usb_id"], "fingerprint": net.cert_fingerprint(cert)}

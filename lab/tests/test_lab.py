@@ -430,3 +430,30 @@ def test_station_resyncs_after_master_loses_answers(lab):
     s = m.st["sessions"]["NEET001"]
     assert s["seq"] == 5 and len(s["answers"]) == 5
     assert not any(a["code"] == "ANSWER_CHAIN_BROKEN" for a in m.st["alerts"])
+
+
+def test_portable_pendrive_sets_up_a_new_master(tmp_path, monkeypatch):
+    """Key made on one PC; a different PC with only the package installed becomes the master from the pendrive + passphrase."""
+    usb = tmp_path / "usb"
+    usb.mkdir()
+    M.init(tmp_path / "pc1", usb, PASS, "Lab 7", portable=True)
+    assert (usb / V.USB_VAULT).exists()
+    m = M.Master(tmp_path / "pc2", free_port(), free_port(), beacon=False)
+    monkeypatch.setenv("GP_LAB_USB_ROOTS", str(tmp_path))
+    assert m.initialised()
+    with pytest.raises(M.Refused) as e:
+        m.unlock("wrong passphrase!!", str(usb / V.USB_FILE))
+    assert e.value.code == "BAD_PASSPHRASE" and not (tmp_path / "pc2/vault.json").exists()
+    m.unlock(PASS, str(usb / V.USB_FILE))
+    assert (tmp_path / "pc2/vault.json").exists() and m.view(m.admin_token)["lab"]["name"] == "Lab 7"
+    assert any(x["type"] == "LAB_ADOPTED" for x in m.ledger.entries())
+    m.stop.set()
+    m.node_srv.shutdown()
+    # change passphrase: old stops working on both copies, new works, pendrive secret unchanged
+    before = (usb / V.USB_FILE).read_text()
+    assert V.change_passphrase([tmp_path / "pc2/vault.json", usb / V.USB_VAULT], usb / V.USB_FILE, PASS, "a brand new passphrase") == 2
+    assert (usb / V.USB_FILE).read_text() == before
+    for vp in (tmp_path / "pc2/vault.json", usb / V.USB_VAULT):
+        with pytest.raises(V.VaultError):
+            V.open_vault(vp, usb / V.USB_FILE, PASS)
+        assert V.open_vault(vp, usb / V.USB_FILE, "a brand new passphrase").secrets["lab_name"] == "Lab 7"

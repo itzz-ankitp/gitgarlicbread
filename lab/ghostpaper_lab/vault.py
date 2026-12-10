@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from .common import P, b64d, b64e, canonical_json, now, read_json, sha256, write_private
 
 USB_FILE = "ghostpaper-lab.usbkey"
+USB_VAULT = "ghostpaper-lab.vault"  # portable copy: lets any PC with the package become this lab's master
 MIN_PASSPHRASE = 12
 MAX_FAILS, LOCKOUT_S = 5, 300
 SCRYPT_N = int(os.environ.get("GP_LAB_SCRYPT_N", 2**17))  # tests may lower it; production default ~128 MiB
@@ -46,7 +47,7 @@ def find_usb_keys(roots=None) -> list[Path]:
     return sorted(set(out))
 
 
-def create(vault_path: Path, usb_dir: Path, passphrase: str, lab_id: str, secrets: dict) -> dict:
+def create(vault_path: Path, usb_dir: Path, passphrase: str, lab_id: str, secrets: dict, portable: bool = False) -> dict:
     if len(passphrase) < MIN_PASSPHRASE:
         raise VaultError("WEAK_PASSPHRASE", f"passphrase must be at least {MIN_PASSPHRASE} characters")
     if Path(vault_path).exists():
@@ -56,7 +57,10 @@ def create(vault_path: Path, usb_dir: Path, passphrase: str, lab_id: str, secret
     write_private(Path(usb_dir) / USB_FILE, json.dumps({"v": 1, "kind": "ghostpaper-lab-usbkey", "lab_id": lab_id, "usb_id": usb_id,
                                                          "secret": b64e(usb_secret), "created": now()}, indent=1))
     header = {"v": 1, "lab_id": lab_id, "usb_id": usb_id, "salt": b64e(salt), "scrypt_n": SCRYPT_N}
-    _write(vault_path, header, _kek(usb_secret, passphrase, salt, SCRYPT_N), secrets)
+    kek = _kek(usb_secret, passphrase, salt, SCRYPT_N)
+    _write(vault_path, header, kek, secrets)
+    if portable:
+        _write(Path(usb_dir) / USB_VAULT, header, kek, secrets)
     return header
 
 
@@ -111,3 +115,28 @@ def open_vault(vault_path: Path, usb_file: Path, passphrase: str) -> Vault:
         raise VaultError("BAD_PASSPHRASE", "passphrase incorrect")
     write_private(fp, json.dumps({"n": 0, "until": 0}))
     return Vault(vault_path, header, kek, json.loads(pt))
+
+
+def vault_for(local: Path, usb_file: Path) -> Path | None:
+    """The machine's own vault, or (first use on a new PC) the portable copy on the pendrive."""
+    if Path(local).exists():
+        return Path(local)
+    p = Path(usb_file).parent / USB_VAULT
+    return p if p.exists() else None
+
+
+def change_passphrase(vault_paths: list[Path], usb_file: Path, old: str, new: str) -> int:
+    """Re-encrypt under a new passphrase (fresh salt). The pendrive secret stays the same."""
+    if len(new) < MIN_PASSPHRASE:
+        raise VaultError("WEAK_PASSPHRASE", f"passphrase must be at least {MIN_PASSPHRASE} characters")
+    usb_secret = b64d(json.loads(Path(usb_file).read_text())["secret"])
+    n = 0
+    for vp in vault_paths:
+        if not Path(vp).exists():
+            continue
+        v = open_vault(vp, usb_file, old)
+        salt = P.random_bytes(16)
+        header = {**v.header, "salt": b64e(salt), "scrypt_n": SCRYPT_N}
+        _write(vp, header, _kek(usb_secret, new, salt, SCRYPT_N), v.secrets)
+        n += 1
+    return n
