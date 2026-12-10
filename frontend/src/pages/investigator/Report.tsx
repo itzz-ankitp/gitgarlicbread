@@ -117,6 +117,17 @@ export default function Report() {
               )}
             </div>
           ))}
+          {(r.ambiguous_sources ?? []).length > 0 && (
+            <div className="alert" style={{ marginTop: 12, fontSize: 12.5 }}>
+              <b>Not attributed - cannot distinguish a genuine source from planted questions:</b>
+              <ul style={{ paddingLeft: 18, margin: "6px 0 0" }}>
+                {r.ambiguous_sources.map((x: any) => (
+                  <li key={x.paper_code}><span className="mono">{x.paper_code}</span> · {x.items_explained} items · {x.assessment}
+                    {x.release_context?.device_state_alerts?.length ? ` Device-state alerts on record: ${x.release_context.device_state_alerts.map((a: any) => a.kind).join(", ")}.` : ""}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           {r.hypotheses.length > 0 && (
             <>
               <div style={{ height: 20 }} />

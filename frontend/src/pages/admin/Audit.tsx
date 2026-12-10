@@ -60,11 +60,16 @@ export default function Audit() {
         <button className="btn sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Older →</button>
       </div>
       {ver && (
-        <Dialog title={ver.valid ? "Ledger intact" : "Ledger integrity failure"} onClose={() => setVer(null)} wide>
-          <Check ok={ver.valid}>{ver.events} events re-hashed; every link verified{ver.valid ? "" : " - problems found"}</Check>
+        <Dialog title={{ VALID: "Ledger intact", INVALID: "Ledger integrity failure", INCOMPLETE: "Ledger verified only in part", WITNESS_UNAVAILABLE: "External witness unavailable" }[ver.status as string] ?? ver.status} onClose={() => setVer(null)} wide>
+          <div className={`alert ${ver.status === "VALID" ? "ok" : ver.status === "INVALID" ? "bad" : ""}`} style={{ marginBottom: 12 }}>
+            Status: <b>{ver.status}</b>{ver.status === "VALID" ? " - local chain and every externally witnessed checkpoint agree." : ver.status === "INVALID" ? " - tampering or truncation detected." : " - not everything could be verified against the external witness; do not treat as fully verified."}
+          </div>
+          <Check ok={!ver.problems.some((p: any) => /link|modified|gap/.test(p.issue))}>{ver.events} events re-hashed; every link verified</Check>
           <Check ok={ver.checkpoints.every((c: any) => c.signature_valid && c.head_matches_chain)}>{ver.checkpoints.length} signed checkpoints match the chain</Check>
-          <Check ok={ver.checkpoints.filter((c: any) => c.beacon_timestamp).every((c: any) => c.beacon_timestamp.valid !== false)}>Beacon timestamps on checkpoints verify</Check>
-          <Check ok={ver.uncheckpointed_tail < 50}>{ver.uncheckpointed_tail} recent events after the latest checkpoint (protected by the chain only)</Check>
+          <Check ok={ver.status !== "WITNESS_UNAVAILABLE" && !ver.problems.some((p: any) => /TRUNCATION|REWRITE|CHECKPOINT_DELETED|another audit ledger/.test(p.issue))}>{ver.witnessed_checkpoints} checkpoints enumerated from the independent witness agree with the local log (no truncation, rewrite or deleted checkpoint)</Check>
+          <Check ok={!ver.incomplete.some((p: any) => /exceed the policy/.test(p.issue))}>{ver.uncheckpointed_tail} recent event(s) after the last witnessed checkpoint (protected by the chain only)</Check>
+          {ver.incomplete.length > 0 && <ul className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>{ver.incomplete.slice(0, 6).map((p: any, i: number) => <li key={i}>{p.seq ? `#${p.seq}: ` : ""}{p.issue}</li>)}</ul>}
+          <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>{ver.trust_note}</p>
           <dl className="kv" style={{ marginTop: 12 }}><dt>Head</dt><dd><Hash v={ver.head} full /></dd></dl>
           {ver.problems.length > 0 && (
             <table className="data" style={{ marginTop: 14 }}>

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { b64d, b64e, hex, H } from "./core";
-import { decodeToken, makeEvent, trusteeApprove, unlock, verifyBundle, TOKEN_LEN, TOKEN_MAX, type LocalEvent } from "./protocol";
+import { decodeToken, makeEvent, trusteeApprove, trusteeEnroll, unlock, verifyBundle, TOKEN_LEN, TOKEN_MAX, type LocalEvent } from "./protocol";
 
 const VEC = process.env.GP_VECTORS ?? "/tmp/gp_vectors.json";
 const OUT = process.env.GP_TS_OUT ?? "/tmp/gp_ts_out.json";
@@ -43,6 +43,7 @@ describe.skipIf(!existsSync(VEC))("cross-language conformance with the Python re
     const events: LocalEvent[] = [];
     events.push(makeEvent(undefined, "PACKAGE_PROVISIONED", { exam_id: 9, package_hash: v.bundle.package_hash }, 1_799_990_000, sk));
     events.push(makeEvent(events[0], "UNLOCK_SUCCESS", { exam_id: 9, nonce: hex(t.nonce), trustees: [1, 2, 4] }, v.now, sk));
-    writeFileSync(OUT, JSON.stringify({ approval, events, unlocked_sha256: hex(H(plaintext)) }));
+    const enrol = trusteeEnroll("GPT-cross-language-invitation-0001", 4, "trustee4", 2).request;
+    writeFileSync(OUT, JSON.stringify({ approval, events, enrol, unlocked_sha256: hex(H(plaintext)) }));
   });
 });

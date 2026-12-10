@@ -121,6 +121,20 @@ export function openSealed(sk: Uint8Array, blob: Uint8Array, label: string): Uin
   return aeadDecrypt(key, blob.slice(32, 44), blob.slice(44), te.encode(label));
 }
 
+/** Two-condition sealed box (v2): the key needs BOTH the release server's X25519 secret
+ * and the time beacon's secret for epoch T. Mirrors primitives.seal2 (no v1 fallback).
+ * Output: 0x02 || eph_pk(32) || nonce(12) || ct+tag. */
+const SEAL2_INFO = "ghostpaper/seal2/v1";
+export function seal2(rsPk: Uint8Array, timePk: Uint8Array, pt: Uint8Array, context: Uint8Array): Uint8Array {
+  const eph = randomBytes(32);
+  const ephPk = xpub(eph);
+  const ikm = concat(xdh(eph, rsPk), xdh(eph, timePk));
+  const key = kdf(ikm, H(ephPk, rsPk, timePk), concat(te.encode(SEAL2_INFO + "|"), H(context)));
+  const aad = concat(new Uint8Array([2]), context);
+  const { nonce, ct } = aeadEncrypt(key, pt, aad);
+  return concat(new Uint8Array([2]), ephPk, nonce, ct);
+}
+
 /* ------------------------------------------------------------- Merkle (RFC 6962) */
 export const leafHash = (d: Uint8Array) => H(new Uint8Array([0]), d);
 export const nodeHash = (l: Uint8Array, r: Uint8Array) => H(new Uint8Array([1]), l, r);

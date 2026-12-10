@@ -12,7 +12,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, isForm = false): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { "X-GP-Client": "web" };
   if (method !== "GET" && csrf) headers["X-CSRF-Token"] = csrf;
   let payload: BodyInit | undefined;
   if (body !== undefined) {
@@ -30,6 +30,10 @@ async function request<T>(method: string, path: string, body?: unknown, isForm =
   }
   const ct = res.headers.get("content-type") ?? "";
   const data = ct.includes("application/json") ? await res.json() : await res.text();
+  if (!res.ok && (res.status === 401 || res.status === 403) && !path.startsWith("/api/auth/")) {
+    // The session may have been replaced by a login as another user in another tab.
+    window.dispatchEvent(new CustomEvent("gp:auth-check"));
+  }
   if (!res.ok) {
     let msg = typeof data === "string" ? data : data?.detail;
     if (Array.isArray(msg)) msg = msg.map((d: any) => `${(d.loc ?? []).slice(-1)[0] ?? ""}: ${d.msg}`).join("; ");

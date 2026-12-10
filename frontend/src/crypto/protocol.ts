@@ -1,6 +1,6 @@
 /** Release token (148 B), centre package verification/unlock, trustee approval, terminal log. */
 import {
-  CryptoError, H, b64d, b64e, canonical, concat, edSign, edVerify, eq, hex, kdf, leafHash, openSealed, seal, te, u16, u32, u64, unhex, verifyPath, xdh, xpub, aeadDecrypt,
+  CryptoError, H, b64d, b64e, canonical, concat, edPub, edSign, edVerify, eq, hex, kdf, leafHash, openSealed, randomBytes, seal2, te, u16, u32, u64, unhex, verifyPath, xdh, xpub, aeadDecrypt,
 } from "./core";
 
 export const TOKEN_LEN = 148;
@@ -46,10 +46,15 @@ export interface Token {
   raw: Uint8Array;
 }
 
+/** Strip SMS transport markers (GP1/2, GP2/2) and whitespace. '/' is not base64url, so markers cannot collide with the code. */
+export function normalizeReleaseText(text: string): string {
+  return text.replace(/GP\d\/\d/g, "").replace(/\s+/g, "");
+}
+
 export function decodeToken(text: string): Token {
   let raw: Uint8Array;
   try {
-    raw = b64d(text.replace(/\s+/g, ""));
+    raw = b64d(normalizeReleaseText(text));
   } catch {
     throw new CryptoError("MALFORMED", "release code is not valid base64url");
   }
@@ -161,21 +166,34 @@ export interface TrusteeCtx {
   trustee_slot: number;
   sealed_share: string;
   rs_x_pk: string;
+  time_pk: string;
+  trustee_pk?: string;
 }
 
+export function reshareContext(ctx: TrusteeCtx, trusteePk: string): Uint8Array {
+  return te.encode(canonical({
+    domain: "GP-RESHARE-v2", exam_id: ctx.exam_id, request_id: ctx.request_id, request_nonce: ctx.request_nonce,
+    epoch: ctx.epoch, manifest_root: ctx.manifest_root, trustee_slot: ctx.trustee_slot, trustee_pk: trusteePk,
+  }));
+}
+
+/** v2 approval: the decrypted share is re-sealed so that BOTH the release server key and the
+ * time-beacon key for T are needed to open it - the server cannot rebuild M before T. */
 export function trusteeApprove(kf: Keyfile, ctx: TrusteeCtx, decision: "APPROVE" | "REJECT", issuedAt: number) {
   const slot = ctx.trustee_slot;
   let resealed: string | null = null;
   let rsHash = "";
   if (decision === "APPROVE") {
+    if (!ctx.time_pk) throw new CryptoError("PROTOCOL", "request carries no time-beacon key; this examination must be resealed under protocol v2");
     const share = openSealed(b64d(kf.x25519_sk), b64d(ctx.sealed_share), `gp-share|exam:${ctx.exam_id}|slot:${slot}`);
-    const blob = seal(b64d(ctx.rs_x_pk), share, `gp-reshare|exam:${ctx.exam_id}|request:${ctx.request_id}|slot:${slot}`);
+    const blob = seal2(b64d(ctx.rs_x_pk), b64d(ctx.time_pk), share, reshareContext(ctx, kf.ed25519_pk));
     resealed = b64e(blob);
     rsHash = hex(H(blob));
   }
   const stmt = {
-    domain: "GP-APPROVAL-v1", exam_id: ctx.exam_id, exam_code: ctx.exam_code, request_id: ctx.request_id, request_nonce: ctx.request_nonce,
+    domain: "GP-APPROVAL-v2", exam_id: ctx.exam_id, exam_code: ctx.exam_code, request_id: ctx.request_id, request_nonce: ctx.request_nonce,
     epoch: ctx.epoch, manifest_root: ctx.manifest_root, trustee_slot: slot, decision, issued_at: issuedAt, resealed_share_sha256: rsHash,
+    share_envelope: "GP-SEAL2-v1",
   };
   const message = canonical(stmt);
   const signature = b64e(edSign(te.encode(message), b64d(kf.ed25519_sk)));
@@ -212,4 +230,27 @@ export function makeEvent(prev: LocalEvent | undefined, type: string, payload: R
 
 export function centreAuthSignature(message: string, edSk: Uint8Array): string {
   return b64e(edSign(te.encode(message), edSk));
+}
+
+/* ------------------------------------------------------------- trustee device enrolment (P1-1) */
+/** Mirrors services/trustees.enrollment_statement. */
+export function enrollmentStatement(code: string, slot: number, username: string, edPk: string, xPk: string, keyVersion: number): string {
+  return canonical({
+    domain: "GP-TRUSTEE-ENROLL-v1", invitation_sha256: hex(H(te.encode(code.trim()))), trustee_slot: slot, username,
+    ed25519_pk: edPk, x25519_pk: xPk, key_version: keyVersion, protocol: 2,
+  });
+}
+
+/** Runs entirely in the trustee's browser: generates both key pairs locally and signs the
+ * enrolment statement with the new Ed25519 key (proof of possession). Only the returned
+ * `request` (public keys + signature) is sent to the server. */
+export function trusteeEnroll(code: string, slot: number, username: string, keyVersion: number) {
+  const edSk = randomBytes(32);
+  const xSk = randomBytes(32);
+  const keyfile: Keyfile & { key_version: number } = {
+    kind: "trustee", id: username, ed25519_sk: b64e(edSk), ed25519_pk: b64e(edPub(edSk)), x25519_sk: b64e(xSk), x25519_pk: b64e(xpub(xSk)), slot, key_version: keyVersion,
+  };
+  const message = enrollmentStatement(code, slot, username, keyfile.ed25519_pk, keyfile.x25519_pk, keyVersion);
+  const signature = b64e(edSign(te.encode(message), edSk));
+  return { keyfile, request: { invitation_code: code.trim(), ed25519_pk: keyfile.ed25519_pk, x25519_pk: keyfile.x25519_pk, key_version: keyVersion, message, signature } };
 }

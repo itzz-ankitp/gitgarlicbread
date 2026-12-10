@@ -24,10 +24,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get("/api/auth/me").then((r) => {
+    api.post("/api/auth/session").then((r) => {
       setCsrf(r.csrf);
       setUser(r.user);
     }).catch(() => setUser(null)).finally(() => setLoading(false));
+  }, []);
+
+  // A 401/403 from a page usually means this tab's login was replaced (another tab signed in
+  // as someone else) or expired. Re-check once and follow the real session.
+  useEffect(() => {
+    let busy = false;
+    const onCheck = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const r = await api.post("/api/auth/session");
+        setCsrf(r.csrf);
+        setUser((prev) => (prev && prev.id === r.user.id ? prev : r.user));
+      } catch {
+        setCsrf(null);
+        setUser(null);
+      } finally {
+        setTimeout(() => (busy = false), 2000);
+      }
+    };
+    window.addEventListener("gp:auth-check", onCheck);
+    return () => window.removeEventListener("gp:auth-check", onCheck);
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {

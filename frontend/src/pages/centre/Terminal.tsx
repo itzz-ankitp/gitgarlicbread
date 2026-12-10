@@ -6,9 +6,12 @@ import { Badge, Check, Dialog, Empty, Hash, PageHead, Panel, useToast } from "..
 import { CryptoError, b64d, concat, edVerify, hex, H, td, te } from "../../crypto/core";
 import { approvals, centreAuthSignature, decodeToken, makeEvent, unlock, verifyBundle, type Bundle, type Keyfile, type LocalEvent, type UnlockStep } from "../../crypto/protocol";
 import { idbGet, idbSet } from "../../crypto/store";
+import { MIN_PASSPHRASE, containsSecret, unwrapKeyfile, wrapKeyfile, type WrappedKey } from "../../crypto/keywrap";
 
+/** Persisted device state. It NEVER contains raw private-key bytes: the device key is
+ * stored only passphrase-wrapped (P1-4); the unwrapped key lives in memory (keyRef). */
 interface TState {
-  keyfile: Keyfile | null;
+  wrappedKey: WrappedKey | null;
   manifestPk: string | null;
   me: any | null;
   bundles: Record<string, Bundle>;
@@ -17,7 +20,7 @@ interface TState {
   syncedSeq: number;
 }
 
-const EMPTY: TState = { keyfile: null, manifestPk: null, me: null, bundles: {}, consumed: {}, events: [], syncedSeq: 0 };
+const EMPTY: TState = { wrappedKey: null, manifestPk: null, me: null, bundles: {}, consumed: {}, events: [], syncedSeq: 0 };
 
 export default function Terminal() {
   const { user } = useAuth();
@@ -33,12 +36,23 @@ export default function Terminal() {
   const [smsFor, setSmsFor] = useState<number | null>(null);
   const [sms, setSms] = useState("");
   const online = netOnline && !simOffline;
+  const keyRef = useRef<Keyfile | null>(null);
+  const [keyfile, setKeyfile] = useState<Keyfile | null>(null);
+  const [pendingKey, setPendingKey] = useState<Keyfile | null>(null);
+  const [pass1, setPass1] = useState("");
+  const [pass2, setPass2] = useState("");
+  const [keyErr, setKeyErr] = useState<string | null>(null);
+  const holdKey = (k: Keyfile | null) => {
+    keyRef.current = k;
+    setKeyfile(k);
+  };
 
   // All mutations go through update(): it applies a function to the latest
   // state (never a stale closure) and persists the result to IndexedDB.
   const cur = useRef<TState>(EMPTY);
   const update = useCallback(async (fn: (s: TState) => TState) => {
     const next = fn(cur.current);
+    if (keyRef.current && containsSecret(next, keyRef.current)) throw new CryptoError("KEY_LEAK", "refusing to persist private-key material");
     cur.current = next;
     setSt(next);
     await idbSet(KEY, next);
@@ -49,16 +63,23 @@ export default function Terminal() {
     const on = () => setNetOnline(true), off = () => setNetOnline(false);
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
-    idbGet<TState>(KEY).then((s) => {
+    idbGet<TState & { keyfile?: unknown }>(KEY).then(async (s) => {
       if (s) {
-        cur.current = { ...EMPTY, ...s };
+        const { keyfile: legacyPlainKey, ...rest } = s;
+        cur.current = { ...EMPTY, ...rest };
         setSt(cur.current);
+        if (legacyPlainKey) {
+          // an older build stored the raw device key here: scrub it immediately
+          await idbSet(KEY, cur.current);
+          toast("A plaintext device key from an older version was removed from this browser. Load the key file again and protect it with a passphrase.", "bad");
+        }
       }
       setReady(true);
     });
     return () => {
       window.removeEventListener("online", on);
       window.removeEventListener("offline", off);
+      holdKey(null); // drop the in-memory key when the terminal unmounts
     };
   }, [KEY]);
 
@@ -77,18 +98,70 @@ export default function Terminal() {
   }, [ready, refreshMe]);
 
   function log(s: TState, type: string, payload: Record<string, unknown>): TState {
-    if (!s.keyfile) return s;
-    const ev = makeEvent(s.events[s.events.length - 1], type, payload, Math.floor(Date.now() / 1000), b64d(s.keyfile.ed25519_sk));
+    const kf = keyRef.current;
+    if (!kf) return s;
+    const ev = makeEvent(s.events[s.events.length - 1], type, payload, Math.floor(Date.now() / 1000), b64d(kf.ed25519_sk));
     return { ...s, events: [...s.events, ev] };
   }
 
-  async function setKey(k: Keyfile | null) {
+  function chooseKeyFile(k: Keyfile | null) {
+    setKeyErr(null);
+    if (!k) return;
     const me0 = cur.current.me;
-    if (k && me0 && k.ed25519_pk !== me0.centre.ed25519_pk) {
-      toast("This device key does not match the credential registered for this centre.", "bad");
+    if (me0 && k.ed25519_pk !== me0.centre.ed25519_pk) {
+      setKeyErr("This device key does not match the credential registered for this centre.");
       return;
     }
-    await update((s) => (k ? log({ ...s, keyfile: k }, "DEVICE_KEY_LOADED", { ed25519_pk: k.ed25519_pk }) : { ...s, keyfile: null }));
+    setPendingKey(k);
+  }
+
+  async function protectKey() {
+    const k = pendingKey;
+    if (!k) return;
+    setKeyErr(null);
+    if (pass1.length < MIN_PASSPHRASE) return setKeyErr(`Use a passphrase of at least ${MIN_PASSPHRASE} characters.`);
+    if (pass1 !== pass2) return setKeyErr("The two passphrases do not match.");
+    setBusy("key");
+    try {
+      const w = await wrapKeyfile(k, pass1);
+      holdKey(k);
+      await update((s) => log({ ...s, wrappedKey: w }, "DEVICE_KEY_LOADED", { ed25519_pk: k.ed25519_pk, storage: "passphrase-wrapped" }));
+      setPendingKey(null);
+    } catch (e) {
+      setKeyErr((e as Error).message);
+    } finally {
+      setPass1("");
+      setPass2("");
+      setBusy(null);
+    }
+  }
+
+  async function unlockKey() {
+    const w = cur.current.wrappedKey;
+    if (!w) return;
+    setKeyErr(null);
+    setBusy("key");
+    try {
+      const k = await unwrapKeyfile(w, pass1);
+      holdKey(k);
+      await update((s) => log(s, "DEVICE_KEY_UNLOCKED", { ed25519_pk: k.ed25519_pk }));
+    } catch (e) {
+      setKeyErr((e as Error).message);
+    } finally {
+      setPass1("");
+      setBusy(null);
+    }
+  }
+
+  async function lockKey() {
+    await update((s) => log(s, "DEVICE_KEY_LOCKED", {}));
+    holdKey(null);
+  }
+
+  async function forgetKey() {
+    await update((s) => log(s, "DEVICE_KEY_REMOVED", {}));
+    holdKey(null);
+    await update((s) => ({ ...s, wrappedKey: null }));
   }
 
   async function provision(examId: number) {
@@ -114,7 +187,8 @@ export default function Terminal() {
     setFailure(null);
     const s0 = cur.current;
     try {
-      if (!s0.keyfile) throw new CryptoError("NO_KEY", "load the centre device key first");
+      const kf0 = keyRef.current;
+      if (!kf0) throw new CryptoError("NO_KEY", "unlock the centre device key first");
       const tok = decodeToken(tokenText);
       const nh = hex(tok.nonce);
       const b = s0.bundles[tok.examId];
@@ -127,7 +201,7 @@ export default function Terminal() {
         throw new CryptoError("REPLAY", "This release token was already consumed on this terminal. Replay recorded in the local log.");
       }
       // the centre id is the one bound to the device credential / provisioned package, never taken from the token
-      const { plaintext, steps } = unlock(tok, b.package, b64d(s0.keyfile.x25519_sk), s0.me?.centre.id ?? b.centre.id, Math.floor(Date.now() / 1000));
+      const { plaintext, steps } = unlock(tok, b.package, b64d(kf0.x25519_sk), s0.me?.centre.id ?? b.centre.id, Math.floor(Date.now() / 1000));
       await update((s) => log({ ...s, consumed: { ...s.consumed, [nh]: tok.examId } }, "UNLOCK_SUCCESS", { exam_id: tok.examId, nonce: nh, trustees: approvals(tok.bitmap), paper_hash: hex(H(plaintext)), channel }));
       setPaper({ doc: JSON.parse(td.decode(plaintext)), bytes: plaintext, steps, trustees: approvals(tok.bitmap), examId: tok.examId });
       setSmsFor(null);
@@ -141,8 +215,8 @@ export default function Terminal() {
 
   async function fetchOnline(examId: number) {
     if (!online) return toast("No connectivity - use the SMS release code.", "bad");
-    const kf = cur.current.keyfile;
-    if (!kf) return toast("Load the device key first.", "bad");
+    const kf = keyRef.current;
+    if (!kf) return toast("Unlock the device key first.", "bad");
     setBusy(`tok-${examId}`);
     try {
       const ch = await api.get(`/api/centre/challenge?exam_id=${examId}`);
@@ -205,8 +279,40 @@ export default function Terminal() {
       <div className="grid">
         <div className="c5">
           <Panel title="01 · Device credential">
-            <KeyLoader kind="Centre device" value={st.keyfile} onChange={setKey} storageKey={`gp-centre-key-${user?.username}`} expectPk={me?.centre.ed25519_pk}
-              hint="Demo: backend/data/demo_keys/centres/CNNN.json. Without this key a stolen package cannot be decrypted, even with a valid release code." />
+            {keyfile ? (
+              <div className="row between">
+                <div>
+                  <div className="label">Centre device key loaded · unlocked in memory only</div>
+                  <div style={{ marginTop: 4 }}><Hash v={keyfile.ed25519_pk} n={14} /></div>
+                  <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>Stored on this device only in passphrase-encrypted form.</div>
+                </div>
+                <button className="btn sm" onClick={lockKey}>Lock</button>
+              </div>
+            ) : pendingKey ? (
+              <div className="stack">
+                <p className="dim" style={{ fontSize: 13 }}>Choose a passphrase. The key is kept on this device only encrypted with it (PBKDF2 + AES-256-GCM); the raw key is never stored.</p>
+                <label className="field"><span>New passphrase</span><input type="password" autoComplete="new-password" value={pass1} onChange={(e) => setPass1(e.target.value)} /></label>
+                <label className="field"><span>Repeat passphrase</span><input type="password" autoComplete="new-password" value={pass2} onChange={(e) => setPass2(e.target.value)} /></label>
+                <div className="row">
+                  <button className="btn primary" disabled={busy === "key"} onClick={protectKey}>{busy === "key" ? "Encrypting…" : "Protect key"}</button>
+                  <button className="btn ghost" onClick={() => setPendingKey(null)}>Cancel</button>
+                </div>
+              </div>
+            ) : st.wrappedKey ? (
+              <div className="stack">
+                <div className="label">Centre device key stored (encrypted) · locked</div>
+                <Hash v={st.wrappedKey.pub.ed25519_pk} n={14} />
+                <label className="field"><span>Passphrase</span><input type="password" autoComplete="current-password" value={pass1} onChange={(e) => setPass1(e.target.value)} onKeyDown={(e) => e.key === "Enter" && unlockKey()} /></label>
+                <div className="row">
+                  <button className="btn primary" disabled={busy === "key"} onClick={unlockKey}>{busy === "key" ? "Unlocking…" : "Unlock device key"}</button>
+                  <button className="btn ghost" onClick={forgetKey}>Remove from this device</button>
+                </div>
+              </div>
+            ) : (
+              <KeyLoader kind="Centre device" value={null} onChange={chooseKeyFile} expectPk={me?.centre.ed25519_pk}
+                hint="Demo: backend/data/demo_keys/centres/CNNN.json. Without this key a stolen package cannot be decrypted, even with a valid release code." />
+            )}
+            {keyErr && <div className="alert bad" style={{ marginTop: 10 }}>{keyErr}</div>}
             {st.manifestPk && <dl className="kv" style={{ marginTop: 14 }}><dt>Pinned manifest key</dt><dd><Hash v={st.manifestPk} n={12} /></dd></dl>}
           </Panel>
         </div>
@@ -227,8 +333,8 @@ export default function Terminal() {
                         <td style={{ whiteSpace: "nowrap" }}>
                           {!b && <button className="btn sm" disabled={!online || busy === `prov-${e.id}`} onClick={() => provision(e.id)}>{busy === `prov-${e.id}` ? "Verifying…" : "Provision"}</button>}
                           {b && <>
-                            <button className="btn sm primary" disabled={!online || !st.keyfile || !!busy} title={!passed ? "Before T the server will refuse" : ""} onClick={() => fetchOnline(e.id)}>{busy === `tok-${e.id}` ? "Fetching…" : "Fetch release"}</button>
-                            <button className="btn sm" disabled={!st.keyfile} onClick={() => { setSmsFor(e.id); setFailure(null); }}>SMS code</button>
+                            <button className="btn sm primary" disabled={!online || !keyfile || !!busy} title={!passed ? "Before T the server will refuse" : ""} onClick={() => fetchOnline(e.id)}>{busy === `tok-${e.id}` ? "Fetching…" : "Fetch release"}</button>
+                            <button className="btn sm" disabled={!keyfile} onClick={() => { setSmsFor(e.id); setFailure(null); }}>SMS code</button>
                           </>}
                         </td>
                       </tr>

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, fmtTime, relTime } from "../../api";
 import { KeyLoader, loadStoredKey } from "../../components/KeyLoader";
 import { Badge, Check, Dialog, Empty, ErrorBox, Hash, Loading, PageHead, Panel, useAction, useApi } from "../../components/ui";
-import { trusteeApprove, type Keyfile } from "../../crypto/protocol";
+import { trusteeApprove, trusteeEnroll, type Keyfile } from "../../crypto/protocol";
 
 export default function Requests() {
   const reqs = useApi(() => api.get<any[]>("/api/trustee/requests"), [], 10000);
@@ -18,6 +18,7 @@ export default function Requests() {
         <div className="c12">
           <Panel title="Trustee credential">
             <KeyLoader kind="Trustee" value={key} onChange={setKey} storageKey="gp-trustee-key" hint="Demo: backend/data/demo_keys/trustees/trustee-N.json. In production this key is generated and held on the trustee's own hardware." />
+            <EnrolPanel onEnrolled={(k) => { setKey(k); reqs.reload(); }} />
           </Panel>
         </div>
         <div className="c12">
@@ -105,12 +106,12 @@ function SignDialog({ r, decision, kf, onClose, onDone }: { r: any; decision: "A
     }>
       <p className="dim">
         {decision === "APPROVE"
-          ? "Your device will decrypt your Shamir share, re-encrypt it to the release service, and sign the statement below. Three such approvals are needed; the release still cannot happen before T."
+          ? "Your device will decrypt your Shamir share and re-encrypt it so that it opens only with BOTH the release service key and the time-beacon key for T, then sign the statement below. Three such approvals are needed; even with all five, nobody can rebuild the release secret before T."
           : "Your device will sign a rejection. No key share is transmitted."}
       </p>
       <div className="label" style={{ margin: "14px 0 6px" }}>Statement to be signed</div>
       <pre className="mono" style={{ background: "var(--ink-0)", border: "1px solid var(--rule)", padding: 12, fontSize: 12, overflow: "auto" }}>
-        {JSON.stringify(signed?.statement ?? { domain: "GP-APPROVAL-v1", exam_id: r.exam_id, exam_code: r.exam_code, request_id: r.request_id, request_nonce: r.request_nonce, epoch: r.epoch, manifest_root: r.manifest_root, trustee_slot: r.trustee_slot, decision, issued_at: "<now>", resealed_share_sha256: decision === "APPROVE" ? "<computed>" : "" }, null, 2)}
+        {JSON.stringify(signed?.statement ?? { domain: "GP-APPROVAL-v2", exam_id: r.exam_id, exam_code: r.exam_code, request_id: r.request_id, request_nonce: r.request_nonce, epoch: r.epoch, manifest_root: r.manifest_root, trustee_slot: r.trustee_slot, decision, issued_at: "<now>", resealed_share_sha256: decision === "APPROVE" ? "<computed>" : "", share_envelope: "GP-SEAL2-v1" }, null, 2)}
       </pre>
       {signed && (
         <dl className="kv" style={{ marginTop: 12 }}>
@@ -120,5 +121,53 @@ function SignDialog({ r, decision, kf, onClose, onDone }: { r: any; decision: "A
       )}
       {err && <div className="alert bad" style={{ marginTop: 12 }}>{err}</div>}
     </Dialog>
+  );
+}
+
+/** Device enrolment ceremony: keys are generated HERE, in the browser; the server only
+ * receives the public keys and a proof-of-possession signature. */
+function EnrolPanel({ onEnrolled }: { onEnrolled: (k: Keyfile) => void }) {
+  const me = useApi(() => api.get<any>("/api/trustee/me"), []);
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const { busy, run } = useAction();
+  if (!me.data) return null;
+  const pending = me.data.status === "PENDING" || !me.data.ed25519_pk;
+  async function enrol() {
+    const kv = (me.data.key_version ?? 0) + 1;
+    const { keyfile, request } = trusteeEnroll(code, me.data.slot, me.data.username, kv);
+    const ok = await run("enrol", () => api.post("/api/trustee/enroll", request), "Device enrolled - download and safeguard your key file");
+    if (!ok) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(keyfile, null, 1)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `trustee-${me.data.slot}-v${kv}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setCode("");
+    setOpen(false);
+    me.reload();
+    onEnrolled(keyfile);
+  }
+  return (
+    <div style={{ marginTop: 14, borderTop: "1px solid var(--rule)", paddingTop: 12 }}>
+      <div className="row between">
+        <div className="muted" style={{ fontSize: 12.5 }}>
+          Slot T{me.data.slot} · {pending ? <b>not enrolled</b> : <>key v{me.data.key_version} · {me.data.enrollment_method === "DEMO_SIMULATED" ? "demo-simulated device" : "enrolled on device"}</>}
+        </div>
+        {!open && <button className="btn sm" onClick={() => setOpen(true)}>{pending ? "Enrol this device…" : "Rotate key with invitation…"}</button>}
+      </div>
+      {open && (
+        <div className="stack" style={{ marginTop: 10 }}>
+          <label className="field"><span>One-time invitation code (from the examination controller, out of band)</span>
+            <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="GPT-…" autoComplete="off" /></label>
+          <p className="muted" style={{ fontSize: 12 }}>New Ed25519 and X25519 keys are generated in this browser. Only the public keys and a signature are sent. Examinations already sealed stay bound to your previous key.</p>
+          <div className="row">
+            <button className="btn primary" disabled={code.trim().length < 20 || !!busy} onClick={enrol}>{busy ? "Enrolling…" : "Generate keys & enrol"}</button>
+            <button className="btn ghost" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
