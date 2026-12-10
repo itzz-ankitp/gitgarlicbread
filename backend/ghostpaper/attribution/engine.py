@@ -23,6 +23,10 @@ Evidence levels
   CONFIRMED_PROVENANCE   bit-identical to an artefact committed in a signed manifest
   STRONG_CORRELATION     adj. p < 1e-12 and >= 15 items explained
   PROBABLE_SOURCE        adj. p < 1e-6 and >= 5 items explained
+  CANNOT_DISTINGUISH_GENUINE_SOURCE_FROM_PLANTED_ITEMS
+                         a further paper's items are present, but nothing distinguishes a genuine
+                         second source from questions deliberately planted to implicate that centre
+                         (no contiguity, no order, minority share) - reported separately, never as a source
   INSUFFICIENT_EVIDENCE  matches exist but no source passes the thresholds
   FABRICATED_OR_UNVERIFIABLE  < 20% of blocks match any bank question
 """
@@ -39,9 +43,10 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 
 from .text import normalise, numbers, segment
 
-ANALYZER_VERSION = "gp-attrib-1.3"
+ANALYZER_VERSION = "gp-attrib-2.0"
 
-LEVELS = ["CONFIRMED_PROVENANCE", "STRONG_CORRELATION", "PROBABLE_SOURCE", "INSUFFICIENT_EVIDENCE", "FABRICATED_OR_UNVERIFIABLE"]
+AMBIGUOUS = "CANNOT_DISTINGUISH_GENUINE_SOURCE_FROM_PLANTED_ITEMS"
+LEVELS = ["CONFIRMED_PROVENANCE", "STRONG_CORRELATION", "PROBABLE_SOURCE", AMBIGUOUS, "INSUFFICIENT_EVIDENCE", "FABRICATED_OR_UNVERIFIABLE"]
 
 DEFAULT_PARAMS = {
     "exact_threshold": 0.95,
@@ -57,6 +62,13 @@ DEFAULT_PARAMS = {
     "fabricated_fraction": 0.2,
     "setter_min_items": 8,
     "setter_share": 0.6,
+    # Secondary sources (framing resistance, audit P2-5). A further paper is reported as a
+    # probable source only with support beyond "these items are in that paper":
+    "secondary_min_share": 0.25,  # ...a substantial share of the explained items (with >= secondary_min_items)
+    "secondary_min_items": 10,
+    "secondary_contiguity": 5,  # ...or a contiguous run of evidence blocks from that paper
+    "secondary_order_tau": 0.6,  # ...or preservation of that paper's printed order
+    "secondary_order_min_items": 6,
 }
 
 
@@ -251,6 +263,14 @@ def analyze(c: Corpus, text: str, *, evidence_sha256: str | None = None, params:
                 if q not in seen:
                     seen.append(q)
             tau = _kendall_tau([c.pos[k][q] for q in seen])
+            # contiguity: longest run of ADJACENT evidence blocks from this paper that also follow
+            # the paper's printed order - what a copied page/excerpt looks like. Items scattered
+            # into someone else's leak (planting) do not form such runs except by rare chance.
+            pos_q = [(i, c.pos[k][m["candidate_qid"]]) for i, m in enumerate(matches) if m.get("candidate_qid") in explained]
+            run = best_run = 1 if pos_q else 0
+            for (a_, pa), (b_, pb) in zip(pos_q, pos_q[1:]):
+                run = run + 1 if (b_ - a_ == 1 and pb > pa) else 1
+                best_run = max(best_run, run)
             level = "STRONG_CORRELATION" if (log10p <= params["strong_log10p"] and kk >= params["min_items_strong"]) else "PROBABLE_SOURCE"
             others = np.delete(c.P[:, [c.qid_index[q] for q in explained]].sum(axis=1), k)
             paper = c.papers[k]
@@ -273,9 +293,43 @@ def analyze(c: Corpus, text: str, *, evidence_sha256: str | None = None, params:
                 ),
                 "next_best_paper_overlap": int(others.max()) if len(others) else 0,
                 "coverage_of_paper": round(kk / len(paper.qids), 3),
+                "selection_rank": len(sources) + 1,
+                "contiguity_run": best_run,
             })
             remaining -= set(explained)
 
+    # ---------------------------------------------------------- framing resistance (P2-5)
+    # The primary source (most items) is judged on the statistics above. A FURTHER paper is
+    # reported as a source only with independent support; otherwise it is ambiguous: a genuine
+    # compilation and a deliberate plant of that centre's questions look identical.
+    ambiguous_sources = []
+    total_explained = sum(x["items_explained"] for x in sources) or 1
+    kept = []
+    for src in sources:
+        src["share_of_explained"] = round(src["items_explained"] / total_explained, 3)
+        if src["selection_rank"] == 1:
+            src["secondary_support"] = None
+            kept.append(src)
+            continue
+        support = []
+        if src["contiguity_run"] >= params["secondary_contiguity"]:
+            support.append(f"{src['contiguity_run']} of its items appear as a contiguous run of evidence blocks (an excerpt, not scattered insertions)")
+        if src["order_kendall_tau"] is not None and src["order_kendall_tau"] >= params["secondary_order_tau"] and src["items_explained"] >= params["secondary_order_min_items"]:
+            support.append(f"its items preserve this paper's printed order (Kendall tau {src['order_kendall_tau']})")
+        if src["share_of_explained"] >= params["secondary_min_share"] and src["items_explained"] >= params["secondary_min_items"]:
+            support.append(f"it accounts for {src['share_of_explained']:.0%} of the attributed items")
+        if support:
+            src["secondary_support"] = support
+            kept.append(src)
+        else:
+            src["level"] = AMBIGUOUS
+            src["secondary_support"] = []
+            src["assessment"] = (f"{src['items_explained']} items of paper {src['paper_code']} are present, but they are scattered, not in that paper's order "
+                                 f"and only {src['share_of_explained']:.0%} of the attributed items. A genuine second source cannot be distinguished from "
+                                 "questions deliberately inserted to implicate this centre. Not reported as a source; independent evidence (unlock logs, "
+                                 "release timing, device-state alerts) is required.")
+            ambiguous_sources.append(src)
+    sources = kept
     # present strongest evidence first (selection order is an artefact of the greedy search)
     sources.sort(key=lambda x: (x["level"] != "STRONG_CORRELATION", x["log10_p_adjusted"]))
     explained_all = set(weights) - remaining
@@ -307,6 +361,14 @@ def analyze(c: Corpus, text: str, *, evidence_sha256: str | None = None, params:
                     "disclosure from the question-authoring stage (setter memory/notes, or bank access), not from a released centre paper."
                 ),
             })
+    if ambiguous_sources:
+        hypotheses.append({
+            "type": "POSSIBLE_PLANTED_ITEMS",
+            "papers": [a["paper_code"] for a in ambiguous_sources],
+            "statement": "Minority sets of items from " + ", ".join(f"{a['paper_code']} ({a['items_explained']})" for a in ambiguous_sources)
+                         + " are present without contiguity or order support. This is equally consistent with a multi-source compilation and with "
+                           "a deliberate attempt to implicate those centres; no conclusion is drawn about them.",
+        })
     unexplained = sorted(remaining)
     if unexplained and sources:
         hypotheses.append({
@@ -348,6 +410,7 @@ def analyze(c: Corpus, text: str, *, evidence_sha256: str | None = None, params:
     ]
     if sources:
         alternatives.append("An adversary who obtained one centre's paper could deliberately frame another centre by mixing in its questions; check device unlock logs and release timing.")
+    alternatives.append("Content provenance is not responsibility: no individual is ever identified by question similarity alone.")
     missing += [
         "Time of first circulation of the evidence (needed to separate pre-release from post-release disclosure).",
         "Chain of custody of the evidence prior to submission.",
@@ -399,6 +462,7 @@ def analyze(c: Corpus, text: str, *, evidence_sha256: str | None = None, params:
             "matched_fraction": round(frac_matched, 3),
         },
         "sources": sources,
+        "ambiguous_sources": ambiguous_sources,
         "candidate_papers": candidates_table,
         "hypotheses": hypotheses,
         "conflicting_evidence": conflicting,
