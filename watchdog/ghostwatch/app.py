@@ -446,7 +446,7 @@ class Watchdog(QMainWindow):
         b = QPushButton("Load centre key…")
         b.clicked.connect(self.pick_key)
         row.addWidget(b)
-        self.lbl_key = QLabel("Events are hash-chained; load the centre device key to sign them (pendrive is auto-detected).")
+        self.lbl_key = QLabel("Events are hash-chained; load this hall's enrolled WATCHDOG key to sign them (pendrive is auto-detected). Monitoring cannot be armed without it.")
         self.lbl_key.setObjectName("muted")
         self.lbl_key.setWordWrap(True)
         row.addWidget(self.lbl_key, 1)
@@ -513,6 +513,10 @@ class Watchdog(QMainWindow):
         self.lbl_status.setText(f"Baseline recorded ({self.det.baseline.n} sweeps, {len(self.wifi.aps)} Wi-Fi APs, {len(self.bt.devices)} Bluetooth devices). Arm when candidates are seated.")
 
     def arm(self):
+        if self.ledger.key is None:
+            QMessageBox.warning(self, "Watchdog key required",
+                                "Monitoring cannot be armed without this hall's enrolled watchdog key: unsigned observations cannot be used as evidence.")
+            return
         self.state = "ARMED"
         self.armed_at = time.time()
         self.btn_arm.setEnabled(False)
@@ -717,14 +721,14 @@ class Watchdog(QMainWindow):
         for p in sorted(glob.glob(f"/media/{user}/*/ghostpaper/*.json") + glob.glob(f"/run/media/{user}/*/ghostpaper/*.json")):
             try:
                 kf = json.loads(Path(p).read_text())
-                if kf.get("kind") == "centre":
+                if kf.get("kind") == "watchdog":
                     self._use_key(kf, f"pendrive {p}")
                     return
             except Exception:
                 continue
 
     def pick_key(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Centre device key", str(ROOT.parent / "backend" / "data" / "demo_keys" / "centres"), "Key files (*.json)")
+        p, _ = QFileDialog.getOpenFileName(self, "Watchdog key", str(ROOT.parent / "backend" / "data" / "demo_keys" / "watchdog"), "Key files (*.json)")
         if p:
             try:
                 self._use_key(json.loads(Path(p).read_text()), p)
@@ -739,7 +743,7 @@ class Watchdog(QMainWindow):
         if code and not self.in_user.text():
             self.in_user.setText(f"centre-{code.lower()}")
         set_chip(self.chip_key, f"KEY {code} · SIGNING", VERIFY)
-        self.lbl_key.setText(f"Signing new events with {code}'s device key (loaded from {where}).")
+        self.lbl_key.setText(f"Signing new events with {code}'s dedicated watchdog key (loaded from {where}).")
         self.log_event("DEVICE_KEY_LOADED", {"ed25519_pk": kf["ed25519_pk"], "from": "pendrive" if "pendrive" in where else "file"})
 
     def verify_ledger(self):
@@ -751,18 +755,20 @@ class Watchdog(QMainWindow):
 
         evs = [e for e in self.ledger.pending() if e["signature"]]
         if not evs:
-            QMessageBox.information(self, "Sync", "Nothing to sync (only signed events are uploaded; load the centre key first).")
+            QMessageBox.information(self, "Sync", "Nothing to sync (only signed events are uploaded; load the watchdog key first).")
             return
         try:
             with httpx.Client(base_url=self.in_api.text(), timeout=15) as c:
                 r = c.post("/api/auth/login", json={"username": self.in_user.text(), "password": self.in_pw.text()})
                 r.raise_for_status()
                 csrf = r.json()["csrf"]
-                r = c.post("/api/centre/watchdog/sync", json={"events": evs}, headers={"X-CSRF-Token": csrf})
+                r = c.post("/api/centre/watchdog/sync", json={"device_pk": self.ledger.keyfile["ed25519_pk"], "events": evs}, headers={"X-CSRF-Token": csrf})
                 r.raise_for_status()
                 res = r.json()
             self.ledger.mark_synced(res["head_seq"])
-            QMessageBox.information(self, "Sync", f"Accepted {res['accepted']}, duplicates {res['duplicates']}, rejected {len(res['rejected'])}.")
+            alerts = res.get("alerts", [])
+            QMessageBox.information(self, "Sync", f"Accepted {res['accepted']}, duplicates {res['duplicates']}, rejected {len(res['rejected'])}"
+                                    + (f", ALERTS {len(alerts)} (ledger conflicts preserved on the server)" if alerts else "") + ".")
         except Exception as e:
             QMessageBox.warning(self, "Sync failed", str(e))
 
@@ -777,8 +783,9 @@ class Watchdog(QMainWindow):
             "baseline_sweeps": self.det.baseline.n, "margin_db": self.det.margin_db,
             "alerts": self.alerts, "emitters": [{"id": e.id, "centre_mhz": e.centre / 1e6, "bw_mhz": e.bw / 1e6, "class": e.kind, "delta_db": e.peak_delta,
                                                   "first_seen": e.first_seen, "last_seen": e.last_seen, "alerted": e.alerted} for e in self.det.emitters.values()],
-            "wifi": [{"ssid": a.ssid, "bssid": a.bssid, "chan": a.chan, "signal": a.signal, "baseline": a.in_baseline} for a in self.wifi.aps.values()],
-            "bluetooth": [{"name": d.name, "addr": d.addr, "rssi": d.rssi, "baseline": d.in_baseline} for d in self.bt.devices.values()],
+            # bystander identifiers are exported only as keyed pseudonyms (P2-8)
+            "wifi": [self.ledger.sanitize({"ssid": a.ssid, "bssid": a.bssid, "chan": a.chan, "signal": a.signal, "baseline": a.in_baseline}) for a in self.wifi.aps.values()],
+            "bluetooth": [self.ledger.sanitize({"name": d.name, "address": d.addr, "rssi": d.rssi, "baseline": d.in_baseline}) for d in self.bt.devices.values()],
             "ledger_head": self.ledger.events[-1]["hash"] if self.ledger.events else None,
             "limitations": ["RF energy indicates a transmitter, not a specific person or device.",
                             "Classification is heuristic (band, bandwidth, hopping).",

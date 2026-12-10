@@ -104,7 +104,7 @@ def test_ledger_chain_and_signature(tmp_path):
     from ghostwatch.ledger import DOMAIN, Ledger, b64d, b64e
 
     sk = Ed25519PrivateKey.generate()
-    kf = {"kind": "centre", "id": "C005", "ed25519_sk": b64e(sk.private_bytes_raw()), "ed25519_pk": b64e(sk.public_key().public_bytes_raw())}
+    kf = {"kind": "watchdog", "id": "C005", "ed25519_sk": b64e(sk.private_bytes_raw()), "ed25519_pk": b64e(sk.public_key().public_bytes_raw())}
     L = Ledger(tmp_path / "l.jsonl")
     L.load_key(kf)
     for i in range(5):
@@ -133,3 +133,44 @@ def test_frequency_axis_is_exact(off):
     k = int(np.argmax(mx))
     f = centre - bp.USABLE / 2 + (k + 0.5) * bp.BIN_HZ
     assert abs(f - (centre + off)) <= bp.BIN_HZ / 2 + 1
+
+
+def test_centre_unlocking_key_is_refused(tmp_path):
+    from ghostwatch.ledger import Ledger, new_watchdog_keyfile
+
+    L = Ledger(tmp_path / "l.jsonl")
+    centre_like = {**new_watchdog_keyfile("C005"), "kind": "centre"}
+    with pytest.raises(ValueError, match="own enrolled watchdog key"):
+        L.load_key(centre_like)
+    L.load_key(new_watchdog_keyfile("C005"))
+
+
+def test_bystander_identifiers_never_persisted(tmp_path):
+    import json
+
+    from ghostwatch.ledger import Ledger, new_watchdog_keyfile
+
+    L = Ledger(tmp_path / "l.jsonl")
+    L.load_key(new_watchdog_keyfile("C005"))
+    L.append("WIFI_ALERT", {"ssid": "Ravi's iPhone", "bssid": "a2:11:22:33:44:55", "message": "New Wi-Fi network 'Ravi's iPhone' (a2:11:22:33:44:55, ch 6)"})
+    L.append("BLUETOOTH_ALERT", {"name": "Galaxy Buds", "address": "7c:aa:bb:cc:dd:ee", "message": "New Bluetooth device 'Galaxy Buds' (7c:aa:bb:cc:dd:ee)"})
+    L.append("WIFI_ALERT", {"ssid": "Ravi's iPhone", "bssid": "a2:11:22:33:44:55", "message": "again"})
+    disk = (tmp_path / "l.jsonl").read_text()
+    for raw in ("Ravi", "a2:11:22:33:44:55", "Galaxy Buds", "7c:aa:bb:cc:dd:ee"):
+        assert raw not in disk
+    evs = [json.loads(x) for x in disk.splitlines()]
+    assert evs[0]["payload"]["bssid"].startswith("hmac:") and evs[0]["payload"]["bssid"] == evs[2]["payload"]["bssid"]  # stable pseudonym
+    assert evs[0]["payload"]["bssid"] in evs[0]["payload"]["message"]
+    assert L.verify()[0]
+    # a different installation (different HMAC key) yields unlinkable pseudonyms
+    L2 = Ledger(tmp_path / "other" / "l.jsonl")
+    assert L2.pseudonym("bssid", "a2:11:22:33:44:55") != evs[0]["payload"]["bssid"]
+
+
+def test_events_before_key_stay_unsigned_and_unsynced(tmp_path):
+    from ghostwatch.ledger import Ledger
+
+    L = Ledger(tmp_path / "l.jsonl")
+    L.append("RF_ALERT", {"i": 1})
+    assert L.events[0]["signature"] == ""
+    assert [e for e in L.pending() if e["signature"]] == []
