@@ -100,9 +100,17 @@ export default function Rf() {
             <select aria-label="Band" value={band} onChange={(e) => setBand(e.target.value)} style={{ width: 140 }}>
               <option value="ALL">All tiles</option>{(s.plan?.bands ?? []).map((b: any) => <option key={b.name}>{b.name}</option>)}
             </select>}>
-            <canvas ref={spec} width={W} height={200} className="rf-canvas" aria-label="Power spectral density" />
-            <div style={{ height: 8 }} />
-            <canvas ref={wf} width={W} height={WF_ROWS} className="rf-canvas" aria-label="Waterfall" />
+            <div className="rf-stage">
+              <canvas ref={spec} width={W} height={200} className="rf-canvas" aria-label="Power spectral density" />
+              <div style={{ height: 8 }} />
+              <canvas ref={wf} width={W} height={WF_ROWS} className="rf-canvas" aria-label="Waterfall" />
+              {!s.running && !frame && (
+                <div className="rf-idle">
+                  <b>The sentinel is not listening.</b>
+                  <span>Press <em>Start digital twin</em> (no hardware needed) or <em>Start A100 (passive RX)</em> with the SDR plugged in. The spectrum and waterfall will start moving here within a few seconds.</span>
+                </div>
+              )}
+            </div>
             <Note>dBFS per bin (RBW ≈ 29 kHz) - not dBm unless a calibration record applies. Green: PSD; grey dashed: noise floor{frame ? ` (${frame.noise_floor} dBFS)` : ""}; amber: detection threshold; red ticks: detections. The waterfall stacks successive tiles of the sweep, so it is not a continuous time record of any one frequency.</Note>
           </Panel>
         </div>
@@ -114,8 +122,9 @@ export default function Rf() {
               <Note>{s.coverage.note}</Note></>) : <p className="muted">Start the sentinel to measure coverage.</p>}
           </Panel>
           <div style={{ height: 20 }} />
-          <Panel title="Registered emitters (allowlist)">
-            {s.allowlist.map((a: any) => <div key={a.label} className="check"><Badge tone="ok">{a.label}</Badge><span>{fmtHz(a.freq_hz)} ± {fmtHz(a.tolerance_hz)} - {a.reason}</span></div>)}
+          <Panel title={`Registered emitters (allowlist) · ${s.allowlist.length}`}>
+            <p className="muted" style={{ fontSize: 12 }}>Transmitters already present during the baseline survey (Wi-Fi, cell towers…). They are expected, so they do not raise alerts.</p>
+            <div style={{ maxHeight: 300, overflow: "auto", paddingRight: 6 }}>{s.allowlist.map((a: any, i: number) => <div key={`${a.label}-${a.freq_hz}-${i}`} className="check"><Badge tone="ok">{a.label}</Badge><span>{fmtHz(a.freq_hz)} ± {fmtHz(a.tolerance_hz)} - {a.reason}</span></div>)}</div>
           </Panel>
           {s.running && s.source_mode === "SIMULATED" && (<>
             <div style={{ height: 20 }} />
