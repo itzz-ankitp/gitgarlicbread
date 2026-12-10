@@ -1,0 +1,9 @@
+# LOCAL DEMONSTRATION OVERRIDE ONLY (synthetic data, simulated ceremonies).
+# Never use for a real examination.
+services:
+  api:
+    environment:
+      GP_ENV: development
+      GP_DEMO_MODE: "true"
+      GP_COOKIE_SECURE: "false"
+      GP_CORS_ORIGINS: http://localhost:8080

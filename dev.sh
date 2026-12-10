@@ -5,6 +5,9 @@
 #   ./dev.sh stop        stop anything still holding the demo ports
 set -uo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+# Demo mode (synthetic accounts, simulated device ceremonies, leak simulation) is OFF by default
+# in the application and is enabled here, for the local development stack only.
+export GP_ENV=development GP_DEMO_MODE=true
 PY="env -u PYTHONPATH $ROOT/backend/.venv/bin/python"
 PORTS=(8100 8000 5173)
 
