@@ -21,12 +21,15 @@ const NAV: Record<User["role"], { to: string; label: string }[]> = {
     { to: "/app/admin/centres", label: "Centres" },
     { to: "/app/admin/people", label: "People & trustees" },
     { to: "/app/audit", label: "Audit ledger" },
+    { to: "/app/sentinel", label: "Security operations" },
+    { to: "/app/sentinel/lab", label: "Red / Blue lab" },
   ],
   SETTER: [{ to: "/app/setter", label: "My questions" }],
   REVIEWER: [{ to: "/app/reviewer", label: "Review queue" }],
   TRUSTEE: [{ to: "/app/trustee", label: "Release requests" }, { to: "/app/trustee/history", label: "My signatures" }],
   CENTRE: [{ to: "/app/centre", label: "Centre terminal" }],
-  INVESTIGATOR: [{ to: "/app/investigator", label: "Investigations" }, { to: "/app/audit", label: "Audit ledger" }],
+  INVESTIGATOR: [{ to: "/app/investigator", label: "Investigations" }, { to: "/app/audit", label: "Audit ledger" },
+    { to: "/app/sentinel/incidents", label: "Incidents & evidence" }, { to: "/app/sentinel/custody", label: "Page provenance" }],
 };
 
 const ROLE_NAME: Record<User["role"], string> = {

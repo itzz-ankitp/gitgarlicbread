@@ -12,3 +12,6 @@ backend/tests_e2e/shots/
 
 # Hall watchdog runtime data (may contain bystander-derived information; never commit)
 watchdog/data/
+
+# Mosquitto credentials (generated locally)
+deploy/mosquitto/passwd

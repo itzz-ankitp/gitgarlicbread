@@ -20,6 +20,13 @@ const Centre = lazy(() => import("./pages/centre/Terminal"));
 const Cases = lazy(() => import("./pages/investigator/Cases"));
 const CaseDetail = lazy(() => import("./pages/investigator/CaseDetail"));
 const Report = lazy(() => import("./pages/investigator/Report"));
+const SecOverview = lazy(() => import("./pages/sentinel/Overview"));
+const SecRf = lazy(() => import("./pages/sentinel/Rf"));
+const SecCustody = lazy(() => import("./pages/sentinel/Custody"));
+const SecTransit = lazy(() => import("./pages/sentinel/Transit"));
+const SecDevices = lazy(() => import("./pages/sentinel/Devices"));
+const SecLab = lazy(() => import("./pages/sentinel/Lab"));
+const SecIncidents = lazy(() => import("./pages/sentinel/Incidents"));
 
 function Guard({ roles, children }: { roles: User["role"][]; children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -52,6 +59,13 @@ export default function App() {
       <Route path="/app/investigator" element={<Guard roles={["INVESTIGATOR"]}><Cases /></Guard>} />
       <Route path="/app/investigator/cases/:id" element={<Guard roles={["INVESTIGATOR"]}><CaseDetail /></Guard>} />
       <Route path="/app/investigator/analyses/:id" element={<Guard roles={["INVESTIGATOR"]}><Report /></Guard>} />
+      <Route path="/app/sentinel" element={<Guard roles={["ADMIN"]}><SecOverview /></Guard>} />
+      <Route path="/app/sentinel/rf" element={<Guard roles={["ADMIN"]}><SecRf /></Guard>} />
+      <Route path="/app/sentinel/custody" element={<Guard roles={["ADMIN", "INVESTIGATOR"]}><SecCustody /></Guard>} />
+      <Route path="/app/sentinel/transit" element={<Guard roles={["ADMIN"]}><SecTransit /></Guard>} />
+      <Route path="/app/sentinel/devices" element={<Guard roles={["ADMIN"]}><SecDevices /></Guard>} />
+      <Route path="/app/sentinel/lab" element={<Guard roles={["ADMIN"]}><SecLab /></Guard>} />
+      <Route path="/app/sentinel/incidents" element={<Guard roles={["ADMIN", "INVESTIGATOR"]}><SecIncidents /></Guard>} />
       <Route path="/app" element={<HomeRedirect />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

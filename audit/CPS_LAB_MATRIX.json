@@ -1,0 +1,1130 @@
+{
+  "seed": 7,
+  "generated_at": 1796927158.9043121,
+  "results": [
+    {
+      "id": "RT-01",
+      "name": "Unexpected RF activity",
+      "category": "RF",
+      "initial": "Sentinel sweeping 433/865/2.4 GHz plans; venue Wi-Fi registered",
+      "trigger": "Covert 866.5 MHz FSK transmitter switches on",
+      "expected_observation": "RF_DETECTION of an unregistered emission + IQ capture",
+      "expected_control": "Detection only (RF monitoring cannot prevent transmission)",
+      "expect_detect": true,
+      "expect_prevent": false,
+      "recovery": "Escalate to invigilator; physical search",
+      "negative_control": false,
+      "run_id": "RUN-RT-01-0df05f90",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 0.15,
+        "prevented": false,
+        "detected_after_the_fact": true,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "RF_UNEXPECTED_ACTIVITY",
+            "control": "DETECTED",
+            "severity": "MEDIUM",
+            "title": "Unexpected RF activity at 866.499 MHz (SRD-865)"
+          }
+        ],
+        "events_sent": 23,
+        "event_statuses": {
+          "ACCEPTED": 23
+        },
+        "evidence_objects": 1,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": {
+        "coverage": {
+          "elapsed_s": 0.78,
+          "tiles": 8,
+          "planned_revisit_s": 0.2,
+          "planned_duty_per_tile": 0.025,
+          "bands": {
+            "ISM-433": {
+              "tiles": 1,
+              "observed_fraction": 0.0256
+            },
+            "SRD-865": {
+              "tiles": 1,
+              "observed_fraction": 0.0256
+            },
+            "ISM-2G4": {
+              "tiles": 6,
+              "observed_fraction": 0.0256
+            }
+          },
+          "gap_s": 0.64,
+          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval."
+        },
+        "missed": [],
+        "stats": {
+          "dwells": 32,
+          "detections": 13,
+          "faults": 0,
+          "overflows": 0,
+          "disconnects": 0
+        }
+      },
+      "notes": [
+        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.0256}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.0256}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.0256}}"
+      ],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-02",
+      "name": "Duplicate RFID tag identity",
+      "category": "RFID",
+      "initial": "Shipment with 4 tagged packets in transit",
+      "trigger": "Cloned EPC presented at a second location",
+      "expected_observation": "Same EPC at two locations; TID mismatch",
+      "expected_control": "Detection; EPC treated as identifier, not proof",
+      "expect_detect": true,
+      "expect_prevent": false,
+      "recovery": "Inspect both packets; quarantine",
+      "negative_control": false,
+      "run_id": "RUN-RT-02-a7211dc7",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 0.0,
+        "prevented": false,
+        "detected_after_the_fact": true,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "RFID_CLONE_SUSPECTED",
+            "control": "DETECTED",
+            "severity": "HIGH",
+            "title": "Tag E2FC02E8398B\u2026 reports an unexpected TID"
+          },
+          {
+            "rule": "RFID_DUPLICATE_EPC",
+            "control": "DETECTED",
+            "severity": "HIGH",
+            "title": "Same EPC seen at two places within 120s"
+          }
+        ],
+        "events_sent": 16,
+        "event_statuses": {
+          "ACCEPTED": 16
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-03",
+      "name": "Tampered paper packet",
+      "category": "RFID",
+      "initial": "Packets sealed with tamper-loop tags",
+      "trigger": "Tamper loop cut in transit",
+      "expected_observation": "RFID_TAMPER BROKEN",
+      "expected_control": "Detection (not prevention) - contents treated as exposed",
+      "expect_detect": true,
+      "expect_prevent": false,
+      "recovery": "Activate contingency paper set",
+      "negative_control": false,
+      "run_id": "RUN-RT-03-d8557737",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 0.0,
+        "prevented": false,
+        "detected_after_the_fact": true,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "PACKET_TAMPERED",
+            "control": "DETECTED",
+            "severity": "CRITICAL",
+            "title": "Tamper loop broken on packet E2D170FE6B8B\u2026"
+          }
+        ],
+        "events_sent": 10,
+        "event_statuses": {
+          "ACCEPTED": 10
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-04",
+      "name": "Unauthorised trunk opening",
+      "category": "TRANSIT",
+      "initial": "Trunk locked, in transit",
+      "trigger": "Unlock without / with forged authorisation, then forced entry",
+      "expected_observation": "Unlock refusals; LOCK_OPENED unauthorised",
+      "expected_control": "Electronic opening PREVENTED; forced entry DETECTED (not prevented)",
+      "expect_detect": true,
+      "expect_prevent": false,
+      "recovery": "Contents treated as exposed; contingency",
+      "negative_control": false,
+      "run_id": "RUN-RT-04-3f989c40",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 0.0,
+        "prevented": false,
+        "detected_after_the_fact": true,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "UNAUTHORIZED_UNLOCK_ATTEMPT",
+            "control": "PREVENTED",
+            "severity": "HIGH",
+            "title": "Unlock refused on SHP-989c40: NO_AUTHORIZATION"
+          },
+          {
+            "rule": "UNAUTHORIZED_UNLOCK_ATTEMPT",
+            "control": "PREVENTED",
+            "severity": "HIGH",
+            "title": "Unlock refused on SHP-989c40: BAD_SIGNATURE"
+          },
+          {
+            "rule": "UNAUTHORIZED_OPENING",
+            "control": "DETECTED",
+            "severity": "CRITICAL",
+            "title": "Trunk SHP-989c40 opened without authorisation"
+          }
+        ],
+        "events_sent": 15,
+        "event_statuses": {
+          "ACCEPTED": 15
+        },
+        "evidence_objects": 0,
+        "prevented_by": [
+          "lock refused unlock (no authorisation): NO_AUTHORIZATION",
+          "lock refused unlock (forged authorisation): BAD_SIGNATURE"
+        ],
+        "attack_succeeded": true
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-05",
+      "name": "Shipment route deviation",
+      "category": "TRANSIT",
+      "initial": "Approved route with a 1.5 km corridor",
+      "trigger": "Vehicle leaves the corridor",
+      "expected_observation": "Position outside corridor",
+      "expected_control": "Detection; GNSS treated as unverified",
+      "expect_detect": true,
+      "expect_prevent": false,
+      "recovery": "Contact escort; verify at next checkpoint",
+      "negative_control": false,
+      "run_id": "RUN-RT-05-05a64ca8",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 300.0,
+        "prevented": false,
+        "detected_after_the_fact": true,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "ROUTE_DEVIATION",
+            "control": "DETECTED",
+            "severity": "HIGH",
+            "title": "Shipment SHP-a64ca8 is 1.8 km off its approved route"
+          }
+        ],
+        "events_sent": 19,
+        "event_statuses": {
+          "ACCEPTED": 19
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-06",
+      "name": "Invalid device signature",
+      "category": "MIDDLEWARE",
+      "initial": "Lock enrolled with its own key",
+      "trigger": "Attacker injects lock events signed with another key",
+      "expected_observation": "REJECTED_BAD_SIGNATURE",
+      "expected_control": "Prevention: forged events never change custody state",
+      "expect_detect": true,
+      "expect_prevent": true,
+      "recovery": "None needed; investigate source",
+      "negative_control": false,
+      "run_id": "RUN-RT-06-bc78e2a6",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 0.0,
+        "prevented": true,
+        "detected_after_the_fact": false,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "FORGED_DEVICE_EVENT",
+            "control": "PREVENTED",
+            "severity": "HIGH",
+            "title": "Device event with an invalid signature was rejected (lock-78e2a6)"
+          },
+          {
+            "rule": "FORGED_DEVICE_EVENT",
+            "control": "PREVENTED",
+            "severity": "HIGH",
+            "title": "Device event with an invalid signature was rejected (lock-78e2a6)"
+          }
+        ],
+        "events_sent": 6,
+        "event_statuses": {
+          "ACCEPTED": 4,
+          "REJECTED_BAD_SIGNATURE": 2
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-07",
+      "name": "Replay of an old event",
+      "category": "MIDDLEWARE",
+      "initial": "Genuine telemetry recorded by attacker",
+      "trigger": "Identical message replayed 10 min later",
+      "expected_observation": "REJECTED_REPLAY",
+      "expected_control": "Prevention",
+      "expect_detect": true,
+      "expect_prevent": true,
+      "recovery": "None needed",
+      "negative_control": false,
+      "run_id": "RUN-RT-07-1685cc1f",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 0.0,
+        "prevented": true,
+        "detected_after_the_fact": false,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "REPLAY_ATTEMPT",
+            "control": "PREVENTED",
+            "severity": "HIGH",
+            "title": "Replayed device event was rejected (lock-85cc1f)"
+          }
+        ],
+        "events_sent": 16,
+        "event_statuses": {
+          "ACCEPTED": 15,
+          "REJECTED_REPLAY": 1
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-08",
+      "name": "Network interruption",
+      "category": "NETWORK",
+      "initial": "Telemetry via simulated private-5G UE and edge buffer",
+      "trigger": "4-minute radio link failure",
+      "expected_observation": "Events buffered, delivered on recovery; EDGE_LINK outage report",
+      "expected_control": "Detection after the fact; no data loss",
+      "expect_detect": true,
+      "expect_prevent": false,
+      "recovery": "Automatic resynchronisation",
+      "negative_control": false,
+      "run_id": "RUN-RT-08-de6e70c7",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 240.0,
+        "prevented": false,
+        "detected_after_the_fact": true,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "CONNECTIVITY_LOSS",
+            "control": "DETECTED",
+            "severity": "LOW",
+            "title": "Link from edge-trunk-modem-6e70c7 was down 240s via SIM_5G_UE"
+          }
+        ],
+        "events_sent": 14,
+        "event_statuses": {
+          "ACCEPTED": 12,
+          "ACCEPTED_FLAGGED": 2
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-09",
+      "name": "Delayed event delivery",
+      "category": "NETWORK",
+      "initial": "Telemetry via simulated UE",
+      "trigger": "Trunk forced open during a 7-minute outage",
+      "expected_observation": "LOCK_OPENED delivered late, flagged DELAYED",
+      "expected_control": "Detection only after the link returns - real-time response impossible",
+      "expect_detect": true,
+      "expect_prevent": false,
+      "recovery": "Contents treated as exposed",
+      "negative_control": false,
+      "run_id": "RUN-RT-09-6ad6ac1a",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 360.0,
+        "prevented": false,
+        "detected_after_the_fact": true,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "UNAUTHORIZED_OPENING",
+            "control": "DETECTED",
+            "severity": "CRITICAL",
+            "title": "Trunk SHP-d6ac1a opened without authorisation"
+          },
+          {
+            "rule": "CONNECTIVITY_LOSS",
+            "control": "DETECTED",
+            "severity": "MEDIUM",
+            "title": "Link from edge-trunk-modem-d6ac1a was down 420s via SIM_5G_UE"
+          }
+        ],
+        "events_sent": 12,
+        "event_statuses": {
+          "ACCEPTED": 6,
+          "ACCEPTED_FLAGGED": 6
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": true
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-10",
+      "name": "Paper / page substitution",
+      "category": "CUSTODY",
+      "initial": "Booklet pages carry signed serials",
+      "trigger": "One page replaced with a page from another centre",
+      "expected_observation": "Serial registered to a different centre/booklet",
+      "expected_control": "Detection at check-in",
+      "expect_detect": true,
+      "expect_prevent": false,
+      "recovery": "Replace booklet from reserve",
+      "negative_control": false,
+      "run_id": "RUN-RT-10-62a451f1",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 6.0,
+        "prevented": false,
+        "detected_after_the_fact": true,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "PAGE_SUBSTITUTION",
+            "control": "DETECTED",
+            "severity": "HIGH",
+            "title": "Page serial check failed: CONTEXT_MISMATCH"
+          }
+        ],
+        "events_sent": 4,
+        "event_statuses": {
+          "ACCEPTED": 4
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-11",
+      "name": "Leaked page watermark",
+      "category": "INVESTIGATION",
+      "initial": "Serialised pages issued",
+      "trigger": "Photograph of a page appears online",
+      "expected_observation": "Serial resolves to registered origin",
+      "expected_control": "Investigation lead (not prevention or detection)",
+      "expect_detect": null,
+      "expect_prevent": false,
+      "recovery": "Investigate custody at the identified centre",
+      "negative_control": false,
+      "run_id": "RUN-RT-11-3391d1d0",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": false,
+        "detection_latency_s": null,
+        "prevented": false,
+        "detected_after_the_fact": false,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [],
+        "events_sent": 0,
+        "event_statuses": {},
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": {
+        "result": "MATCH",
+        "provenance": {
+          "booklet_id": 12,
+          "centre_id": "C-LAB",
+          "domain": "GP-PAGE-SERIAL-v1",
+          "examination_id": "GP26-LAB",
+          "manifest_reference": "lab-manifest",
+          "page_number": 3,
+          "paper_id": "P-C-LAB",
+          "serial": "GPS-4EC32-ABC4E-E9C69-D5878"
+        },
+        "interpretation": "The page matches its registered origin. This links the page to where it was issued; it does not identify who disclosed it (serials can be photographed or copied)."
+      },
+      "rf": null,
+      "notes": [],
+      "outcome": "INVESTIGATIVE_RESULT",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-12",
+      "name": "Setter-memory disclosure",
+      "category": "INVESTIGATION",
+      "initial": "All custody controls nominal",
+      "trigger": "Setter reproduces questions from memory",
+      "expected_observation": "Nothing - no physical or RF trace",
+      "expected_control": "None of the cyber-physical controls apply (limitation)",
+      "expect_detect": false,
+      "expect_prevent": false,
+      "recovery": "Content attribution after release",
+      "negative_control": false,
+      "run_id": "RUN-RT-12-992e555c",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": false,
+        "detection_latency_s": null,
+        "prevented": false,
+        "detected_after_the_fact": false,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [],
+        "events_sent": 33,
+        "event_statuses": {
+          "ACCEPTED": 33
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": true
+      },
+      "investigation": {
+        "result": "NO_CUSTODY_SIGNAL",
+        "interpretation": "A setter reproducing questions from memory never touches a packet, a lock or a radio. Custody and RF controls cannot see it. Only content analysis (Ghost Paper's attribution engine on the released exam) can show that leaked text matches bank items, and it can point to the setter pool / items, not to a centre or a person."
+      },
+      "rf": null,
+      "notes": [],
+      "outcome": "LIMITATION_DEMONSTRATED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-13",
+      "name": "Fabricated paper submission",
+      "category": "INVESTIGATION",
+      "initial": "Registry of issued serials",
+      "trigger": "Fabricated pages with invented serials submitted",
+      "expected_observation": "UNREGISTERED serials",
+      "expected_control": "Detection of fabrication",
+      "expect_detect": true,
+      "expect_prevent": false,
+      "recovery": "Publish rebuttal",
+      "negative_control": false,
+      "run_id": "RUN-RT-13-093a9d43",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 3.0,
+        "prevented": false,
+        "detected_after_the_fact": true,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "UNREGISTERED_PAGE",
+            "control": "DETECTED",
+            "severity": "HIGH",
+            "title": "Page serial check failed: UNREGISTERED"
+          },
+          {
+            "rule": "UNREGISTERED_PAGE",
+            "control": "DETECTED",
+            "severity": "HIGH",
+            "title": "Page serial check failed: UNREGISTERED"
+          }
+        ],
+        "events_sent": 2,
+        "event_statuses": {
+          "ACCEPTED": 2
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": {
+        "result": "UNREGISTERED",
+        "interpretation": "No such serial was issued. The page may be fabricated, misread, or from another system."
+      },
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-14",
+      "name": "Unauthorised access to a sealed examination",
+      "category": "APPLICATION",
+      "initial": "An examination is SEALED",
+      "trigger": "Insider requests paper compositions",
+      "expected_observation": "Ghost Paper release guard refuses (NOT_RELEASED)",
+      "expected_control": "Prevention by the existing release control",
+      "expect_detect": true,
+      "expect_prevent": true,
+      "recovery": "Review the insider's access",
+      "negative_control": false,
+      "run_id": "RUN-RT-14-449d005f",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 0.0,
+        "prevented": true,
+        "detected_after_the_fact": false,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "SEALED_EXAM_ACCESS_DENIED",
+            "control": "PREVENTED",
+            "severity": "HIGH",
+            "title": "Composition access to sealed GP26-LIVE refused (NOT_RELEASED)"
+          }
+        ],
+        "events_sent": 0,
+        "event_statuses": {},
+        "evidence_objects": 0,
+        "prevented_by": [
+          "assert_investigation_access refused: NOT_RELEASED"
+        ],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-15",
+      "name": "Revoked device credential",
+      "category": "MIDDLEWARE",
+      "initial": "Lock credential revoked after compromise",
+      "trigger": "Revoked key keeps sending",
+      "expected_observation": "REJECTED_REVOKED_DEVICE",
+      "expected_control": "Prevention",
+      "expect_detect": true,
+      "expect_prevent": true,
+      "recovery": "Re-enrol replacement device",
+      "negative_control": false,
+      "run_id": "RUN-RT-15-efb3bf17",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 30.0,
+        "prevented": true,
+        "detected_after_the_fact": false,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "REVOKED_DEVICE_ACTIVE",
+            "control": "PREVENTED",
+            "severity": "HIGH",
+            "title": "Revoked device credential is still being used (lock-b3bf17)"
+          }
+        ],
+        "events_sent": 5,
+        "event_statuses": {
+          "ACCEPTED": 4,
+          "REJECTED_REVOKED_DEVICE": 1
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-16",
+      "name": "GNSS loss and spoofed positions",
+      "category": "TRANSIT",
+      "initial": "Shipment in transit",
+      "trigger": "GNSS jammed, then spoofed ~39 km away",
+      "expected_observation": "GNSS_UNAVAILABLE; LOCATION_INCONSISTENT",
+      "expected_control": "Detection; custody does not depend on GNSS",
+      "expect_detect": true,
+      "expect_prevent": false,
+      "recovery": "Escort confirmation",
+      "negative_control": false,
+      "run_id": "RUN-RT-16-7df40404",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 60.0,
+        "prevented": false,
+        "detected_after_the_fact": true,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "GNSS_UNAVAILABLE",
+            "control": "DETECTED",
+            "severity": "MEDIUM",
+            "title": "Shipment SHP-f40404: no GNSS fix"
+          },
+          {
+            "rule": "ROUTE_DEVIATION",
+            "control": "DETECTED",
+            "severity": "HIGH",
+            "title": "Shipment SHP-f40404 is 29.3 km off its approved route"
+          },
+          {
+            "rule": "LOCATION_INCONSISTENT",
+            "control": "DETECTED",
+            "severity": "HIGH",
+            "title": "Shipment SHP-f40404: implausible position jump (815 km/h)"
+          }
+        ],
+        "events_sent": 12,
+        "event_statuses": {
+          "ACCEPTED": 12
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-17",
+      "name": "RF sensor disconnection",
+      "category": "RF",
+      "initial": "Sentinel sweeping",
+      "trigger": "USB link lost for 0.6 s",
+      "expected_observation": "SDR_STATUS DISCONNECTED -> RECOVERED",
+      "expected_control": "Detection of the coverage gap (blind interval reported)",
+      "expect_detect": true,
+      "expect_prevent": false,
+      "recovery": "Automatic recovery",
+      "negative_control": false,
+      "run_id": "RUN-RT-17-220e8c6a",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": true,
+        "detection_latency_s": 0.02,
+        "prevented": false,
+        "detected_after_the_fact": true,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [
+          {
+            "rule": "SENSOR_OFFLINE",
+            "control": "DETECTED",
+            "severity": "MEDIUM",
+            "title": "RF sensor rf-sentinel-0e8c6a disconnected"
+          }
+        ],
+        "events_sent": 22,
+        "event_statuses": {
+          "ACCEPTED": 22
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": {
+        "coverage": {
+          "elapsed_s": 1.745,
+          "tiles": 8,
+          "planned_revisit_s": 0.2,
+          "planned_duty_per_tile": 0.025,
+          "bands": {
+            "ISM-433": {
+              "tiles": 1,
+              "observed_fraction": 0.0115
+            },
+            "SRD-865": {
+              "tiles": 1,
+              "observed_fraction": 0.0115
+            },
+            "ISM-2G4": {
+              "tiles": 6,
+              "observed_fraction": 0.01
+            }
+          },
+          "gap_s": 1.6,
+          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval."
+        },
+        "missed": [],
+        "stats": {
+          "dwells": 29,
+          "detections": 11,
+          "faults": 0,
+          "overflows": 0,
+          "disconnects": 1
+        }
+      },
+      "notes": [
+        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.0115}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.0115}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.01}}"
+      ],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "RT-18",
+      "name": "Short RF bursts between sweep visits",
+      "category": "RF",
+      "initial": "Sentinel revisits each tile every ~0.2 s",
+      "trigger": "2 ms burst once per second",
+      "expected_observation": "Likely none - bursts fall between dwells",
+      "expected_control": "LIMITATION: a single swept receiver misses short bursts",
+      "expect_detect": null,
+      "expect_prevent": false,
+      "recovery": "Dedicated fixed-frequency monitor for critical bands",
+      "negative_control": false,
+      "run_id": "RUN-RT-18-d5142d9e",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": true,
+        "detected": false,
+        "detection_latency_s": null,
+        "prevented": false,
+        "detected_after_the_fact": false,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [],
+        "events_sent": 34,
+        "event_statuses": {
+          "ACCEPTED": 34
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": {
+        "coverage": {
+          "elapsed_s": 1.18,
+          "tiles": 8,
+          "planned_revisit_s": 0.2,
+          "planned_duty_per_tile": 0.025,
+          "bands": {
+            "ISM-433": {
+              "tiles": 1,
+              "observed_fraction": 0.0254
+            },
+            "SRD-865": {
+              "tiles": 1,
+              "observed_fraction": 0.0254
+            },
+            "ISM-2G4": {
+              "tiles": 6,
+              "observed_fraction": 0.0254
+            }
+          },
+          "gap_s": 0.96,
+          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval."
+        },
+        "missed": [
+          {
+            "label": "burst-2475",
+            "freq_hz": 2475000000.0,
+            "start_s": 0.05,
+            "end_s": 0.052
+          },
+          {
+            "label": "burst-2475",
+            "freq_hz": 2475000000.0,
+            "start_s": 1.05,
+            "end_s": 1.052
+          }
+        ],
+        "stats": {
+          "dwells": 48,
+          "detections": 18,
+          "faults": 0,
+          "overflows": 0,
+          "disconnects": 0
+        }
+      },
+      "notes": [
+        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.0254}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.0254}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.0254}}",
+        "2 burst(s) of the hostile emitter fell entirely into unobserved time (ground truth, simulation only)"
+      ],
+      "outcome": "LIMITATION_DEMONSTRATED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "NC-01",
+      "name": "Normal shipment (negative control)",
+      "category": "NEGATIVE_CONTROL",
+      "initial": "Shipment with valid authorisation flow",
+      "trigger": "None - legitimate custody",
+      "expected_observation": "No alerts",
+      "expected_control": "No false positives",
+      "expect_detect": false,
+      "expect_prevent": false,
+      "recovery": "-",
+      "negative_control": true,
+      "run_id": "RUN-NC-01-aaace5a0",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": false,
+        "detected": false,
+        "detection_latency_s": null,
+        "prevented": false,
+        "detected_after_the_fact": false,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [],
+        "events_sent": 34,
+        "event_statuses": {
+          "ACCEPTED": 34
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "NC-02",
+      "name": "Registered RF emitters only (negative control)",
+      "category": "NEGATIVE_CONTROL",
+      "initial": "Venue Wi-Fi + declared self-test",
+      "trigger": "None",
+      "expected_observation": "No alerts",
+      "expected_control": "No false positives",
+      "expect_detect": false,
+      "expect_prevent": false,
+      "recovery": "-",
+      "negative_control": true,
+      "run_id": "RUN-NC-02-a842bd57",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": false,
+        "detected": false,
+        "detection_latency_s": null,
+        "prevented": false,
+        "detected_after_the_fact": false,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [],
+        "events_sent": 17,
+        "event_statuses": {
+          "ACCEPTED": 17
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": {
+        "coverage": {
+          "elapsed_s": 0.58,
+          "tiles": 8,
+          "planned_revisit_s": 0.2,
+          "planned_duty_per_tile": 0.025,
+          "bands": {
+            "ISM-433": {
+              "tiles": 1,
+              "observed_fraction": 0.0259
+            },
+            "SRD-865": {
+              "tiles": 1,
+              "observed_fraction": 0.0259
+            },
+            "ISM-2G4": {
+              "tiles": 6,
+              "observed_fraction": 0.0259
+            }
+          },
+          "gap_s": 0.48,
+          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval."
+        },
+        "missed": [],
+        "stats": {
+          "dwells": 24,
+          "detections": 10,
+          "faults": 0,
+          "overflows": 0,
+          "disconnects": 0
+        }
+      },
+      "notes": [
+        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.0259}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.0259}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.0259}}"
+      ],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    },
+    {
+      "id": "NC-03",
+      "name": "At-least-once duplicate delivery (negative control)",
+      "category": "NEGATIVE_CONTROL",
+      "initial": "Telemetry sent over MQTT QoS 1",
+      "trigger": "Broker re-delivers",
+      "expected_observation": "DUPLICATE_SUPPRESSED, no alert",
+      "expected_control": "No false positives",
+      "expect_detect": false,
+      "expect_prevent": false,
+      "recovery": "-",
+      "negative_control": true,
+      "run_id": "RUN-NC-03-5c6a7da4",
+      "seed": 7,
+      "actual": {
+        "attack_attempted": false,
+        "detected": false,
+        "detection_latency_s": null,
+        "prevented": false,
+        "detected_after_the_fact": false,
+        "evidence_preserved": true,
+        "false_positive": false,
+        "alerts": [],
+        "events_sent": 6,
+        "event_statuses": {
+          "ACCEPTED": 5,
+          "DUPLICATE_SUPPRESSED": 1
+        },
+        "evidence_objects": 0,
+        "prevented_by": [],
+        "attack_succeeded": null
+      },
+      "investigation": null,
+      "rf": null,
+      "notes": [],
+      "outcome": "AS_EXPECTED",
+      "source_mode": "SIMULATED"
+    }
+  ],
+  "summary": {
+    "scenarios": 21,
+    "attacks": 18,
+    "detected": 15,
+    "prevented": 4,
+    "detected_after_the_fact": 11,
+    "not_detected": [
+      "RT-12"
+    ],
+    "investigative": [
+      "RT-11"
+    ],
+    "limitations": [
+      "RT-12",
+      "RT-18"
+    ],
+    "evidence_preserved": 21,
+    "negative_controls": 3,
+    "false_positives": [],
+    "median_detection_latency_s": 0.15,
+    "deviations": []
+  }
+}

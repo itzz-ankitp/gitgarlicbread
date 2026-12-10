@@ -1,0 +1,52 @@
+# COMPLETE SOFTWARE SIMULATION of the cyber-physical testbed (synthetic data, digital twins).
+#   GP_DB_PASSWORD=x GP_BEACON_TOKEN=y GP_MQTT_PASSWORD=z GP_MINIO_PASSWORD=minio-secret-123 \
+#     docker compose -f docker-compose.yml -f docker-compose.demo.yml -f docker-compose.sim.yml up --build
+# Adds: Mosquitto (telemetry), MinIO (evidence objects), a simulated edge agent (RFID reader + transit
+# lock twins publishing signed events over MQTT). Every device here is SIMULATED.
+# Mosquitto passwords: create deploy/mosquitto/passwd once with
+#   docker run --rm -v $PWD/deploy/mosquitto:/m eclipse-mosquitto:2.0.20 sh -c \
+#     'mosquitto_passwd -b -c /m/passwd ghostpaper-bridge "$GP_MQTT_PASSWORD" && mosquitto_passwd -b /m/passwd gp-edge "$GP_MQTT_PASSWORD"'
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0.20
+    volumes:
+      - ./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./deploy/mosquitto/acl:/mosquitto/config/acl:ro
+      - ./deploy/mosquitto/passwd:/mosquitto/config/passwd:ro
+      - mqttdata:/mosquitto/data
+    networks: [internal]
+
+  minio:
+    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ghostpaper
+      MINIO_ROOT_PASSWORD: ${GP_MINIO_PASSWORD:?set GP_MINIO_PASSWORD (8+ chars)}
+    volumes: [miniodata:/data]
+    networks: [internal]
+
+  api:
+    depends_on: [mosquitto, minio]
+    environment:
+      GP_MQTT_HOST: mosquitto
+      GP_MQTT_USERNAME: ghostpaper-bridge
+      GP_MQTT_PASSWORD: ${GP_MQTT_PASSWORD:?set GP_MQTT_PASSWORD}
+      GP_EVIDENCE_S3_ENDPOINT: minio:9000
+      GP_EVIDENCE_S3_ACCESS_KEY: ghostpaper
+      GP_EVIDENCE_S3_SECRET_KEY: ${GP_MINIO_PASSWORD}
+      GP_EVIDENCE_S3_TLS: "false"
+
+  edge-sim:
+    build: ./backend
+    depends_on: [api, mosquitto]
+    command: ["python", "scripts/edge_agent.py", "--api", "http://api:8000", "--transport", "mqtt", "--mqtt-host", "mosquitto",
+              "--mqtt-user", "gp-edge", "--buffer", "/data/edge.sqlite", "--keys", "/data/edge-keys"]
+    environment:
+      GP_ADMIN_PASSWORD: ${GP_ADMIN_PASSWORD:-ghostpaper-demo}
+      GP_MQTT_PASSWORD: ${GP_MQTT_PASSWORD}
+    volumes: [edgedata:/data]
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [internal]
+
+volumes: { mqttdata: {}, miniodata: {}, edgedata: {} }

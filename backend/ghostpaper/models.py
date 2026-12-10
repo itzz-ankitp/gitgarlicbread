@@ -507,3 +507,171 @@ class KeyMetadata(Base):
     status: Mapped[str] = mapped_column(String(16), default="ACTIVE")
     created_at: Mapped[int] = mapped_column(BigInteger, default=now)
     __table_args__ = (UniqueConstraint("purpose", "owner", "public_key"),)
+
+
+# ====================================================================== cyber-physical security (cps)
+# Device events, alerts and incidents from RF sentinels, RFID readers and transit locks.
+# Every row carries source_mode (SIMULATED / HARDWARE_IN_LOOP / PHYSICAL). Rows are append-only:
+# rejected events are kept as evidence, never silently discarded or rewritten.
+SOURCE_MODES = ("SIMULATED", "HARDWARE_IN_LOOP", "PHYSICAL")
+
+
+class CpsDevice(Base):
+    __tablename__ = "cps_devices"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    device_id: Mapped[str] = mapped_column(String(64), unique=True)
+    device_type: Mapped[str] = mapped_column(String(24))  # SDR / RFID_READER / SMART_LOCK / EDGE_AGENT / CAPTURE
+    source_mode: Mapped[str] = mapped_column(String(20))
+    ed25519_pk: Mapped[str] = mapped_column(String(64), unique=True)
+    centre_code: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    location: Mapped[str] = mapped_column(String(128), default="")
+    status: Mapped[str] = mapped_column(String(16), default="ACTIVE")
+    enrolled_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    enrolled_by: Mapped[str] = mapped_column(String(64), default="system")
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    revoke_reason: Mapped[str] = mapped_column(String(200), default="")
+    last_seq: Mapped[int] = mapped_column(BigInteger, default=0)
+    last_event_hash: Mapped[str] = mapped_column(String(64), default="")
+    last_seen_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    meta_json: Mapped[str] = mapped_column(Text, default="{}")
+    scenario_run: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    __table_args__ = (
+        CheckConstraint("status IN ('ACTIVE','REVOKED')", name="ck_cps_device_status"),
+        CheckConstraint(f"source_mode IN {SOURCE_MODES}", name="ck_cps_device_mode"),
+    )
+
+
+class CpsEvent(Base):
+    """Every event that reached the middleware, accepted or not (ingest order)."""
+    __tablename__ = "cps_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(64), index=True)
+    event_type: Mapped[str] = mapped_column(String(40), index=True)
+    device_id: Mapped[str] = mapped_column(String(64), index=True)
+    device_type: Mapped[str] = mapped_column(String(24))
+    examination_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    shipment_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    centre_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    source_mode: Mapped[str] = mapped_column(String(20))
+    observed_at: Mapped[float] = mapped_column(Float)
+    received_at: Mapped[float] = mapped_column(Float)
+    trusted_time_status: Mapped[str] = mapped_column(String(24))
+    sequence_number: Mapped[int] = mapped_column(BigInteger)
+    previous_event_hash: Mapped[str] = mapped_column(String(64))
+    payload_json: Mapped[str] = mapped_column(Text)
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    evidence_reference: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    signature: Mapped[str] = mapped_column(String(100))
+    event_hash: Mapped[str] = mapped_column(String(64))
+    verification_status: Mapped[str] = mapped_column(String(32), index=True)
+    flags_json: Mapped[str] = mapped_column(Text, default="[]")
+    transport: Mapped[str] = mapped_column(String(24), default="DIRECT")
+    scenario_run: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+
+
+class CpsAlert(Base):
+    __tablename__ = "cps_alerts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rule: Mapped[str] = mapped_column(String(48), index=True)
+    severity: Mapped[str] = mapped_column(String(12))  # INFO / LOW / MEDIUM / HIGH / CRITICAL
+    control: Mapped[str] = mapped_column(String(16))  # PREVENTED / DETECTED / INVESTIGATIVE
+    title: Mapped[str] = mapped_column(String(200))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    interpretation: Mapped[str] = mapped_column(Text, default="")
+    evidentiary_strength: Mapped[str] = mapped_column(String(32))
+    source_mode: Mapped[str] = mapped_column(String(20))
+    device_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    examination_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    shipment_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    centre_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    event_ids_json: Mapped[str] = mapped_column(Text, default="[]")
+    observed_at: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[float] = mapped_column(Float)
+    incident_id: Mapped[int | None] = mapped_column(ForeignKey("cps_incidents.id"), nullable=True, index=True)
+    scenario_run: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+
+
+class CpsIncident(Base):
+    __tablename__ = "cps_incidents"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(24), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(16), default="OPEN")  # OPEN / CONTAINED / CLOSED
+    severity: Mapped[str] = mapped_column(String(12))
+    correlation_key: Mapped[str] = mapped_column(String(96), index=True)
+    opened_at: Mapped[float] = mapped_column(Float)
+    updated_at: Mapped[float] = mapped_column(Float)
+    notes_json: Mapped[str] = mapped_column(Text, default="[]")
+    scenario_run: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+
+
+class CpsEvidence(Base):
+    """Content-addressed evidence objects (IQ captures, photos, raw reader logs)."""
+    __tablename__ = "cps_evidence"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    size: Mapped[int] = mapped_column(BigInteger)
+    store: Mapped[str] = mapped_column(String(16))  # LOCAL / MINIO
+    location: Mapped[str] = mapped_column(String(255))
+    source_mode: Mapped[str] = mapped_column(String(20))
+    device_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    meta_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[float] = mapped_column(Float)
+    scenario_run: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+
+
+class CpsPacket(Base):
+    """A sealed paper packet registered for custody, carrying one UHF RFID tag."""
+    __tablename__ = "cps_packets"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    epc: Mapped[str] = mapped_column(String(32), index=True)
+    tid: Mapped[str] = mapped_column(String(32), default="")
+    examination_id: Mapped[str] = mapped_column(String(32))
+    centre_id: Mapped[str] = mapped_column(String(16))
+    shipment_id: Mapped[str] = mapped_column(String(32), index=True)
+    booklet_from: Mapped[int] = mapped_column(Integer)
+    booklet_to: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="REGISTERED")
+    source_mode: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[float] = mapped_column(Float)
+    scenario_run: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+
+
+class CpsPageSerial(Base):
+    """Signed association page-serial -> (exam, paper, centre, booklet, page, manifest)."""
+    __tablename__ = "cps_page_serials"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    serial: Mapped[str] = mapped_column(String(40), unique=True)
+    statement_json: Mapped[str] = mapped_column(Text)
+    signature: Mapped[str] = mapped_column(String(100))
+    key_fp: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[float] = mapped_column(Float)
+    scenario_run: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+
+
+class CpsShipment(Base):
+    __tablename__ = "cps_shipments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shipment_id: Mapped[str] = mapped_column(String(32), unique=True)
+    examination_id: Mapped[str] = mapped_column(String(32))
+    centre_id: Mapped[str] = mapped_column(String(16))
+    lock_device_id: Mapped[str] = mapped_column(String(64))
+    route_json: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="PLANNED")
+    source_mode: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[float] = mapped_column(Float)
+    scenario_run: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+
+
+class CpsScenarioRun(Base):
+    __tablename__ = "cps_scenario_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(32), unique=True)
+    scenario_id: Mapped[str] = mapped_column(String(16))
+    seed: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))
+    started_at: Mapped[float] = mapped_column(Float)
+    finished_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    result_json: Mapped[str] = mapped_column(Text, default="{}")
+    started_by: Mapped[str] = mapped_column(String(64), default="system")

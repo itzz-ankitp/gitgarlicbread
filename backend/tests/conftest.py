@@ -27,6 +27,7 @@ def env(tmp_path, monkeypatch):
         monkeypatch.setenv("GP_DATABASE_URL", pg)
     monkeypatch.setenv("GP_DEMO_MODE", "true")
     monkeypatch.setenv("GP_AUDIT_AUTOCHECKPOINT_S", "0")
+    monkeypatch.setenv("GP_CPS_LIVENESS_S", "0")
     from fastapi.testclient import TestClient
 
     from beacon.app import BeaconCore, create_app as beacon_app

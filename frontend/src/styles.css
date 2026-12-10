@@ -316,3 +316,16 @@ table.data td.n, table.data th.n { text-align: right; font-family: var(--f-mono)
   .lp-foot { padding: 24px 16px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ------------------------------------------------------------ security operations */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.tabs a { font: 500 12px var(--f-mono); letter-spacing: .04em; color: var(--muted); padding: 7px 11px; border: 1px solid var(--rule-2); border-radius: var(--r); text-decoration: none; }
+.tabs a:hover { color: var(--paper); }
+.tabs a.on { color: var(--paper); border-color: var(--steel); background: var(--steel-dim); }
+.rf-canvas { width: 100%; display: block; background: #0d0f0e; border: 1px solid var(--rule); border-radius: var(--r); image-rendering: pixelated; }
+.sim-banner { border: 1px dashed var(--amber); color: var(--amber); background: var(--amber-dim); padding: 8px 12px; border-radius: var(--r); font: 500 12px var(--f-mono); margin-bottom: 16px; }
+.tl { display: grid; grid-template-columns: 92px 150px 1fr; gap: 4px 12px; font-size: 12.5px; }
+.tl > div { padding: 5px 0; border-bottom: 1px solid var(--rule); }
+.heat { display: grid; gap: 1px; }
+.heat div { aspect-ratio: 1; }
+@media (max-width: 720px) { .tl { grid-template-columns: 70px 1fr; } .tl > div:nth-child(3n+2) { display: none; } }
