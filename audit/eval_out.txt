@@ -1,0 +1,23 @@
+== GENERATION ==
+seed 1: 500 papers in 7.5s  spread={'-1': 0.239, '+0': 0.239, '+1': 0.239} max_overlap=13 mean_overlap=2.56 usage_max=24 setter_max=6 valid=True
+seed 2: 500 papers in 7.3s  spread={'-1': 0.24, '+0': 0.24, '+1': 0.239} max_overlap=11 mean_overlap=2.56 usage_max=24 setter_max=6 valid=True
+seed 3: 500 papers in 6.7s  spread={'-1': 0.238, '+0': 0.24, '+1': 0.24} max_overlap=13 mean_overlap=2.56 usage_max=24 setter_max=6 valid=True
+calibration error sigma=0.1: true max spread mean=1.247 max=1.387 (claim 0.24, limit 0.5)
+calibration error sigma=0.3: true max spread mean=3.765 max=4.657 (claim 0.24, limit 0.5)
+calibration error sigma=0.5: true max spread mean=5.917 max=6.945 (claim 0.24, limit 0.5)
+single-setter topic: GenerationError -> cannot fill topic 0 under setter/exposure caps
+
+== ATTRIBUTION ==
+single90                         n=20 precision=1.000 recall=1.000 F1=1.000 exact-set=20/20 top1=20/20 (0.42s/leak)
+partial20                        n=20 precision=1.000 recall=1.000 F1=1.000 exact-set=20/20 top1=20/20 (0.09s/leak)
+partial20_ocr                    n=20 precision=1.000 recall=1.000 F1=1.000 exact-set=20/20 top1=20/20 (0.10s/leak)
+edit10_decoy20_n20               n=20 precision=1.000 recall=1.000 F1=1.000 exact-set=20/20 top1=20/20 (0.11s/leak)
+edit10_decoy20_n40               n=20 precision=1.000 recall=1.000 F1=1.000 exact-set=20/20 top1=20/20 (0.21s/leak)
+mix3_n60_edit_decoy_reorder      n=20 precision=1.000 recall=1.000 F1=1.000 exact-set=20/20 top1=20/20 (0.33s/leak)
+mix3_n30_edit_decoy_reorder      n=20 precision=1.000 recall=0.183 F1=0.310 exact-set=3/20 top1=5/20 (0.17s/leak)
+mix3_n90_ocr                     n=20 precision=1.000 recall=1.000 F1=1.000 exact-set=20/20 top1=20/20 (0.42s/leak)
+ALL paper-source scenarios       precision=1.000 recall=0.825 F1=0.904
+fabricated (bank-style, 20-90 q)   false-positive rate=0/20
+setter memory (30 q)               setter identified=20/20  centre falsely implicated=0/20
+framing (48 from A + 12 from B)     innocent centre B implicated=20/20
+10% word replacement + option shuffle (40 q) correct source=20/20
