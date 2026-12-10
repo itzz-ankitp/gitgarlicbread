@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth, type User } from "../auth";
 import { Clock } from "./ui";
+import { GuideStrip, Palette } from "./Guide";
 
 export function Mark({ size = 26 }: { size?: number }) {
   return (
@@ -31,6 +32,36 @@ const NAV: Record<User["role"], { to: string; label: string }[]> = {
   INVESTIGATOR: [{ to: "/app/investigator", label: "Investigations" }, { to: "/app/audit", label: "Audit ledger" },
     { to: "/app/sentinel/incidents", label: "Incidents & evidence" }, { to: "/app/sentinel/custody", label: "Page provenance" }],
 };
+
+/* Line icons (24px grid, 1.6 stroke) keyed by route. */
+const ICON: Record<string, string> = {
+  "/app/admin": "M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 7h6V4h-6z",
+  "/app/admin/exams": "M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h4",
+  "/app/admin/centres": "M3 21h18M5 21V9l7-5 7 5v12M10 21v-6h4v6",
+  "/app/admin/people": "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.5a3 3 0 0 1 0 5.5M18 14c2 .8 3 3 3 6",
+  "/app/audit": "M12 3l8 4v5c0 5-3.4 8-8 9-4.6-1-8-4-8-9V7zM9 12l2 2 4-4",
+  "/app/sentinel": "M12 12m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7.8 7.8a6 6 0 0 0 0 8.4M16.2 16.2a6 6 0 0 0 0-8.4M5 5a10 10 0 0 0 0 14M19 19a10 10 0 0 0 0-14",
+  "/app/sentinel/lab": "M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 15h9",
+  "/app/sentinel/incidents": "M12 3l9 16H3zM12 10v4M12 17v.5",
+  "/app/sentinel/custody": "M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10",
+  "/app/setter": "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
+  "/app/reviewer": "M4 6h10M4 12h10M4 18h6M15 17l2 2 4-4",
+  "/app/trustee": "M15 7a4 4 0 1 1-3.5 6L4 20.5V17h3v-3h3l1.5-1.5A4 4 0 0 1 15 7zM16 10.5v.01",
+  "/app/trustee/history": "M12 8v4l3 2M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5",
+  "/app/centre": "M3 5h18v11H3zM8 20h8M12 16v4",
+  "/app/investigator": "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L21 21",
+};
+export const Icon = ({ to }: { to: string }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={ICON[to] ?? "M5 12h14"} />
+  </svg>
+);
+
+const SEC_TABS = [
+  { to: "/app/sentinel/rf", label: "RF Sentinel (SDR spectrum)" }, { to: "/app/sentinel/custody", label: "RFID paper custody" },
+  { to: "/app/sentinel/transit", label: "Transit locks" }, { to: "/app/sentinel/devices", label: "Devices & network" },
+  { to: "/app/sentinel/incidents", label: "Incidents & evidence" },
+];
 
 const ROLE_NAME: Record<User["role"], string> = {
   ADMIN: "Examination control",
@@ -63,14 +94,20 @@ export function Shell({ children }: { children: ReactNode }) {
           <span className="label">Workspace</span>
           {items.map((it, i) => (
             <NavLink key={it.to} to={it.to} end={it.to.split("/").length <= 3} className={({ isActive }) => `navlink ${isActive ? "active" : ""}`} onClick={() => setOpen(false)}>
+              <Icon to={it.to} />
+              <span className="grow">{it.label}</span>
               <span className="idx">{String(i + 1).padStart(2, "0")}</span>
-              {it.label}
             </NavLink>
           ))}
         </nav>
         <div className="rail-foot">
-          <div className="who">{user.display_name}</div>
-          <div className="muted mono" style={{ fontSize: 11 }}>{user.username} · {user.role}</div>
+          <div className="row" style={{ gap: 10, flexWrap: "nowrap" }}>
+            <span className="avatar">{user.display_name.split(" ").map((w) => w[0]).slice(0, 2).join("")}</span>
+            <div style={{ minWidth: 0 }}>
+              <div className="who">{user.display_name}</div>
+              <div className="muted mono" style={{ fontSize: 11 }}>{user.username} · {user.role}</div>
+            </div>
+          </div>
           <button className="btn sm" style={{ marginTop: 10, width: "100%" }} onClick={async () => { await logout(); nav("/login"); }}>
             Sign out
           </button>
@@ -84,9 +121,19 @@ export function Shell({ children }: { children: ReactNode }) {
               Ghost Paper / <b>{current?.label ?? ROLE_NAME[user.role]}</b>
             </span>
           </div>
-          <Clock />
+          <div className="row" style={{ gap: 14 }}>
+            <button className="kbar" onClick={() => window.dispatchEvent(new Event("gp-palette"))} aria-label="Go to screen">
+              Go to… <kbd>Ctrl K</kbd>
+            </button>
+            <span className="pulse" title="Connected to the Ghost Paper API" />
+            <Clock />
+          </div>
         </header>
-        <main className="page">{children}</main>
+        <main className="page">
+          <GuideStrip />
+          {children}
+        </main>
+        <Palette items={user.role === "ADMIN" ? [...items, ...SEC_TABS] : items} />
       </div>
     </div>
   );

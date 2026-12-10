@@ -4,13 +4,13 @@ import { HOME, useAuth } from "../auth";
 import { Mark } from "../components/Shell";
 
 const DEMO = [
-  ["admin", "Administrator"],
-  ["setter01", "Question setter"],
-  ["reviewer1", "Reviewer"],
-  ["trustee3", "Release trustee"],
-  ["centre-c001", "Centre · online"],
-  ["centre-c005", "Centre · offline"],
-  ["investigator", "Investigator"],
+  ["admin", "Administrator", "Start here: control room, exams, RF sentinel, attack lab"],
+  ["setter01", "Question setter", "Writes questions; never sees a paper"],
+  ["reviewer1", "Reviewer", "Approves questions into the bank"],
+  ["trustee3", "Release trustee", "Signs release with a private key (3 of 5)"],
+  ["centre-c001", "Centre · online", "Unlocks the paper at time T"],
+  ["centre-c005", "Centre · offline", "Unlocks via 148-byte SMS code"],
+  ["investigator", "Investigator", "Traces a leaked photo to its centre"],
 ];
 
 export default function Login() {
@@ -21,6 +21,21 @@ export default function Login() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (user) return <Navigate to={HOME[user.role]} replace />;
+
+  async function quick(u: string) {
+    setU(u);
+    setP("ghostpaper-demo");
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await login(u, "ghostpaper-demo");
+      nav(HOME[r.role]);
+    } catch (ex) {
+      setErr((ex as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -78,19 +93,13 @@ export default function Login() {
             </button>
           </div>
           <hr />
-          <div className="label" style={{ marginBottom: 10 }}>Demonstration accounts · password “ghostpaper-demo”</div>
+          <div className="label" style={{ marginBottom: 10 }}>One-click demo sign-in · password “ghostpaper-demo”</div>
           <div className="demo-users">
-            {DEMO.map(([u, r]) => (
-              <button
-                type="button"
-                key={u}
-                onClick={() => {
-                  setU(u);
-                  setP("ghostpaper-demo");
-                }}
-              >
+            {DEMO.map(([u, r, d], i) => (
+              <button type="button" key={u} className={i === 0 ? "hero" : ""} disabled={busy} onClick={() => quick(u)}>
                 <small>{r}</small>
                 {u}
+                <em>{d}</em>
               </button>
             ))}
           </div>
