@@ -1,0 +1,115 @@
+"""Command-line entry points: gp-lab-master and gp-lab-node."""
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import sys
+from pathlib import Path
+
+from . import lockdown
+from .common import ADMIN_PORT, KIOSK_PORT, NODE_API_PORT, VERSION, data_dir
+
+
+def _passphrase(confirm: bool) -> str:
+    if not sys.stdin.isatty():
+        return sys.stdin.readline().rstrip("\n")
+    p = getpass.getpass("Lab passphrase (12+ characters, never written to disk): ")
+    if confirm and getpass.getpass("Repeat passphrase: ") != p:
+        sys.exit("passphrases do not match")
+    return p
+
+
+def master_main(argv=None):
+    ap = argparse.ArgumentParser(prog="gp-lab-master", description="Ghost Paper CBT lab master (invigilator console)")
+    ap.add_argument("--version", action="version", version=VERSION)
+    sub = ap.add_subparsers(dest="cmd")
+    i = sub.add_parser("init", help="create this lab's two-factor vault and write the key to a pendrive")
+    i.add_argument("--usb", required=True, help="mount point of the pendrive, e.g. /media/$USER/LABKEY")
+    i.add_argument("--lab-name", required=True)
+    i.add_argument("--import-centre-key", help="(demo) centre device key file issued by Ghost Paper; production enrols from the console")
+    r = sub.add_parser("run", help="start the console (default)")
+    r.add_argument("--admin-port", type=int, default=ADMIN_PORT)
+    r.add_argument("--node-port", type=int, default=NODE_API_PORT)
+    r.add_argument("--no-browser", action="store_true")
+    r.add_argument("--no-beacon", action="store_true", help="do not broadcast (stations use --master HOST)")
+    v = sub.add_parser("verify-ledger", help="check the hash chain of the lab ledger")
+    v.add_argument("file", nargs="?")
+    a = ap.parse_args(argv)
+    ddir = data_dir("master")
+    if a.cmd == "init":
+        from .master import init
+        from .vault import VaultError
+        usb = Path(a.usb)
+        if not usb.is_dir():
+            sys.exit(f"{usb} is not a mounted directory")
+        try:
+            out = init(ddir, usb, _passphrase(True), a.lab_name, json.loads(Path(a.import_centre_key).read_text()) if a.import_centre_key else None)
+        except VaultError as e:
+            sys.exit(str(e))
+        print(json.dumps({**out, "vault": str(ddir / "vault.json"), "usb_key": str(usb / "ghostpaper-lab.usbkey")}, indent=1))
+        print("Keep the pendrive and the passphrase with different people. Either one alone opens nothing.")
+    elif a.cmd == "verify-ledger":
+        from .ledger import Ledger, verify
+        print(json.dumps(verify(Ledger(Path(a.file) if a.file else ddir / "ledger.jsonl").entries()), indent=1))
+    else:
+        from .master import serve, wait_forever
+        a2 = a if a.cmd == "run" else argparse.Namespace(admin_port=ADMIN_PORT, node_port=NODE_API_PORT, no_browser=False, no_beacon=False)
+        if not (ddir / "vault.json").exists():
+            print("This machine is not a lab master yet. Insert a pendrive and run:\n  gp-lab-master init --usb /media/$USER/<PENDRIVE> --lab-name \"Lab 1\"")
+        wait_forever(serve(ddir, a2.admin_port, a2.node_port, beacon=not a2.no_beacon, open_browser=not a2.no_browser))
+
+
+def node_main(argv=None):
+    ap = argparse.ArgumentParser(prog="gp-lab-node", description="Ghost Paper CBT exam station")
+    ap.add_argument("--version", action="version", version=VERSION)
+    sub = ap.add_subparsers(dest="cmd")
+    r = sub.add_parser("run", help="run the station service (systemd does this)")
+    r.add_argument("--master", help="HOST[:PORT] when broadcasts do not cross the network (routed / VLAN)")
+    r.add_argument("--kiosk-port", type=int, default=KIOSK_PORT)
+    c = sub.add_parser("config", help="set station options")
+    c.add_argument("--master", help="fixed master address HOST[:PORT] ('' to clear)")
+    c.add_argument("--keep-wifi", choices=["yes", "no"], help="the lab network itself is Wi-Fi: do not switch the radio off")
+    ld = sub.add_parser("lockdown", help="apply / revert / show exam lockdown")
+    ld.add_argument("action", choices=["apply", "revert", "status", "plan"])
+    ld.add_argument("--keep-wifi", action="store_true")
+    sub.add_parser("unpair", help="forget the paired lab master")
+    sub.add_parser("status")
+    a = ap.parse_args(argv)
+    ddir = data_dir("node")
+    cfg_path = ddir / "config.json"
+    cfg = json.loads(cfg_path.read_text()) if cfg_path.exists() else {}
+    if a.cmd == "config":
+        if a.master is not None:
+            cfg["master"] = a.master or None
+        if a.keep_wifi:
+            cfg["keep_wifi"] = a.keep_wifi == "yes"
+        cfg_path.write_text(json.dumps(cfg))
+        print(json.dumps(cfg))
+    elif a.cmd == "lockdown":
+        pair = json.loads((ddir / "pair.json").read_text()) if (ddir / "pair.json").exists() else None
+        ips = [pair["host"]] if pair else []
+        keep = a.keep_wifi or bool(cfg.get("keep_wifi"))
+        if a.action == "status":
+            print(json.dumps(lockdown.status(ddir), indent=1))
+        elif a.action == "plan":
+            print(json.dumps(lockdown.apply(ddir, ips, keep, dry_run=True), indent=1))
+        elif a.action == "apply":
+            if not ips:
+                sys.exit("pair this station with the lab master first (the firewall must know which master to allow)")
+            print(json.dumps(lockdown.apply(ddir, ips, keep), indent=1))
+        else:
+            print(json.dumps(lockdown.revert(ddir), indent=1))
+    elif a.cmd == "unpair":
+        (ddir / "pair.json").unlink(missing_ok=True)
+        print("unpaired")
+    elif a.cmd == "status":
+        print(json.dumps({"lockdown": lockdown.status(ddir), "paired": (ddir / "pair.json").exists(), "config": cfg}, indent=1))
+    else:
+        from .node import serve, wait_forever
+        master = getattr(a, "master", None) or cfg.get("master")
+        wait_forever(serve(ddir, master, getattr(a, "kiosk_port", KIOSK_PORT)))
+
+
+if __name__ == "__main__":
+    {"master": master_main, "node": node_main}[sys.argv.pop(1)]()
