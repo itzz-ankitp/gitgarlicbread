@@ -28,6 +28,9 @@ def master_main(argv=None):
     i.add_argument("--usb", required=True, help="mount point of the pendrive, e.g. /media/$USER/LABKEY")
     i.add_argument("--lab-name", required=True)
     i.add_argument("--import-centre-key", help="(demo) centre device key file issued by Ghost Paper; production enrols from the console")
+    i.add_argument("--portable", action="store_true", help="also put the encrypted vault on the pendrive, so the lab master can be set up on another PC")
+    cp = sub.add_parser("change-passphrase", help="replace the passphrase (pendrive must be inserted)")
+    cp.add_argument("--usb", help="pendrive mount point (default: auto-detect)")
     r = sub.add_parser("run", help="start the console (default)")
     r.add_argument("--admin-port", type=int, default=ADMIN_PORT)
     r.add_argument("--node-port", type=int, default=NODE_API_PORT)
@@ -44,11 +47,24 @@ def master_main(argv=None):
         if not usb.is_dir():
             sys.exit(f"{usb} is not a mounted directory")
         try:
-            out = init(ddir, usb, _passphrase(True), a.lab_name, json.loads(Path(a.import_centre_key).read_text()) if a.import_centre_key else None)
+            out = init(ddir, usb, _passphrase(True), a.lab_name, json.loads(Path(a.import_centre_key).read_text()) if a.import_centre_key else None,
+                       portable=a.portable)
         except VaultError as e:
             sys.exit(str(e))
         print(json.dumps({**out, "vault": str(ddir / "vault.json"), "usb_key": str(usb / "ghostpaper-lab.usbkey")}, indent=1))
         print("Keep the pendrive and the passphrase with different people. Either one alone opens nothing.")
+    elif a.cmd == "change-passphrase":
+        from . import vault as V
+        keys = [Path(a.usb) / V.USB_FILE] if a.usb else V.find_usb_keys()
+        if not keys:
+            sys.exit("insert the lab key pendrive")
+        old = getpass.getpass("Current passphrase: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+        new = _passphrase(True)
+        try:
+            n = V.change_passphrase([ddir / "vault.json", keys[0].parent / V.USB_VAULT], keys[0], old, new)
+        except V.VaultError as e:
+            sys.exit(str(e))
+        print(f"passphrase changed ({n} vault cop{'y' if n == 1 else 'ies'} re-encrypted)")
     elif a.cmd == "verify-ledger":
         from .ledger import Ledger, verify
         print(json.dumps(verify(Ledger(Path(a.file) if a.file else ddir / "ledger.jsonl").entries()), indent=1))

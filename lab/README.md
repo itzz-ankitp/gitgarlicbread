@@ -16,7 +16,7 @@ The packages need only `python3` and `python3-cryptography`, which ship with Ubu
 ## One-time setup of the lab master
 
 1. Insert a pendrive. Ubuntu mounts it at `/media/<you>/<LABEL>`.
-2. Run `gp-lab-master init --usb /media/$USER/<LABEL> --lab-name "Lab 1"`. It asks for a passphrase of at least 12 characters.
+2. Run `gp-lab-master init --usb /media/$USER/<LABEL> --lab-name "Lab 1" --portable`. It asks for a passphrase of at least 12 characters. With `--portable`, the encrypted vault also goes onto the pendrive: any PC with the master package installed becomes this lab's master the first time the pendrive is inserted and the passphrase typed.
 3. The pendrive now holds the file `ghostpaper-lab.usbkey`. Give the pendrive and the passphrase to **different people**.
 
 The pendrive holds a random 256-bit secret; the passphrase is stretched with scrypt. The lab vault is encrypted with a key derived from **both** (HKDF-SHA256 → AES-256-GCM). Neither one alone opens anything, and neither is "half a key" that weakens the other. Five wrong passphrases lock unlocking for 5 minutes.
@@ -68,7 +68,8 @@ The pendrive holds a random 256-bit secret; the passphrase is stretched with scr
 ## Commands
 
 ```
-gp-lab-master init --usb DIR --lab-name NAME     # one-time
+gp-lab-master init --usb DIR --lab-name NAME [--portable]   # one-time
+gp-lab-master change-passphrase                  # pendrive inserted; asks old + new
 gp-lab-master [run] [--no-beacon]                # console at http://127.0.0.1:7700
 gp-lab-master verify-ledger [FILE]
 
