@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/data/
+backend/beacon/data/
+backend/tests_e2e/shots/
+.env
+*.key.json

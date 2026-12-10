@@ -1,0 +1,45 @@
+# Reference deployment. The time beacon runs as an independent service with
+# its own volume; in production it is operated by a separate organisation
+# (or replaced by a drand/tlock network) and never shares a host with the API.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ghostpaper
+      POSTGRES_USER: ghostpaper
+      POSTGRES_PASSWORD: ${GP_DB_PASSWORD:?set GP_DB_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U ghostpaper"], interval: 5s, retries: 10 }
+
+  beacon:
+    build: ./backend
+    command: ["python", "-m", "beacon.app"]
+    environment:
+      GP_BEACON_HOST: 0.0.0.0
+      GP_BEACON_PORT: "8100"
+      GP_BEACON_DATA_DIR: /beacon
+    volumes: [beacondata:/beacon]
+    user: "0"
+
+  api:
+    build: ./backend
+    depends_on:
+      db: { condition: service_healthy }
+      beacon: { condition: service_started }
+    environment:
+      GP_DATABASE_URL: postgresql+psycopg://ghostpaper:${GP_DB_PASSWORD}@db:5432/ghostpaper
+      GP_DATA_DIR: /data
+      GP_KEY_DIR: /keys
+      GP_BEACON_URL: http://beacon:8100
+      GP_CORS_ORIGINS: ${GP_PUBLIC_ORIGIN:-http://localhost:8080}
+      GP_COOKIE_SECURE: ${GP_COOKIE_SECURE:-false}
+      GP_DEMO_MODE: ${GP_DEMO_MODE:-true}
+    volumes: [apidata:/data, apikeys:/keys]
+    user: "0"
+
+  web:
+    build: ./frontend
+    depends_on: [api]
+    ports: ["8080:80"]
+
+volumes: { pgdata: {}, beacondata: {}, apidata: {}, apikeys: {} }

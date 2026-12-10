@@ -1,0 +1,61 @@
+# Ghost Paper
+
+**A system for exam papers that are distinct for every centre, sealed until release time T, and traceable when they leak.**
+
+Ghost Paper generates a different paper for each of 500 centres, with comparable difficulty across all of them. Each paper is locked behind three independent secrets: the centre's device key, a 3-of-5 trustee quorum, and an independent time beacon. Offline centres receive a **148-byte** release code (198 base64 characters, sent by SMS) at T and unlock their pre-provisioned package locally. When a leak occurs, the system attributes it with stated uncertainty and never presents similarity as proof.
+
+Built for VertechX 14 · Astra 2026 (cybersecurity track), problem statement *"Ghost Paper"*.
+
+## Fixed requirements: how each is met
+
+| Requirement | Implementation | Verified by |
+|---|---|---|
+| 500 centres, 20% offline | 500 centres seeded; every 5th is offline (100) | `tests/test_full_scale.py` |
+| 3,000 questions, 10 topics, 40 setters × 75 | Synthetic bank; 300 per topic, 75 per setter | `test_bank_shape_matches_fixed_conditions` |
+| 90 questions, 9 per topic, 1 mark, max 6 per setter | Hard constraints in generator and verifier | `test_500_papers_satisfy_every_hard_constraint` |
+| Comparable difficulty (spread ≤ 0.5 at θ = −1, 0, +1, Rasch model) | Rasch-equated local search; measured spread **0.24** | `test_rasch_expected_score_spread_within_half_mark` |
+| 5 trustees, at least 3 approvals | Shamir 3-of-5 + Ed25519-signed approval statements | `test_threshold[0..5]` and 10 more release tests |
+| Valid centre credentials | X25519 device key is part of the paper key; Ed25519 proof of possession for online fetch | `test_package_without_device_credential_is_useless`, API tests |
+| Time-bound release, safe even if everyone colludes | Package encrypted to the beacon's epoch key, released only at T | `test_full_collusion_before_T_cannot_decrypt`, `test_server_clock_manipulation…` |
+| Offline payload ≤ 200 bytes | **148 bytes** binary / **198** characters base64url | Python + TypeScript tests, full-scale test |
+| Leaks of 20–90 questions, up to 3 papers / setter memory / fabricated, ≤ 10% edits, ≤ 20% decoys | Attribution engine | 13 tests in `tests/test_attribution.py` (incl. real OCR) |
+
+## Quick start (local)
+
+```bash
+# backend
+cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+# frontend
+cd ../frontend && npm ci
+# run (beacon :8100, API :8000, UI :5173)
+cd .. && ./dev.sh            # terminal 1
+./dev.sh seed 30             # terminal 2: full demo environment, live exam releases in 30 min
+```
+
+Open http://localhost:5173. All demo accounts use the password `ghostpaper-demo`; the login page has one-click buttons for each. Private key files for trustees and centres are written to `backend/data/demo_keys/`, and the UI asks you to load one when it is needed.
+
+Docker: `cp .env.example .env && docker compose up --build`, then seed with `docker compose exec api python scripts/seed_demo.py --reset`. The UI is at http://localhost:8080.
+
+## Suggested 5-minute demo
+1. **Landing page**: shows the token anatomy and the trust model.
+2. **admin**: open *Examinations → GP26-LIVE*. You'll see the fairness strip charts, the generation checks, the 2/3 quorum, and the signed manifest.
+3. **trustee3**: load `trustee-3.json`, then *Approve… → Sign locally → Submit*. The quorum reaches 3/3.
+4. **admin**: *Audit ledger → Verify entire chain*.
+5. **centre-c005** (an offline centre): load `C005.json`, provision **GP26-HIST**, and click *Simulate network loss*. Paste the SMS code for C005 (shown in admin → GP26-HIST → SMS gateway) and the 90-question paper decrypts on the device. Paste the same code again and it is refused as REPLAY. Restore the network, then click *Synchronise*.
+6. **investigator**: open the seeded case and look at the mixed-source report (3 papers, edits, decoys). Click *Reproduce analysis*, then try *simulate → fabricated*.
+7. After T (or create a new exam with release in 2 minutes): online centres click *Fetch release*.
+
+## Tests (all executed)
+
+| Suite | Count | Command |
+|---|---|---|
+| Backend: unit, integration and security | 116 | `backend/scripts/test.sh` (~4.5 min) |
+| TypeScript ↔ Python conformance | 4 + 5 checks | see [TESTING.md](docs/TESTING.md) |
+| Browser end-to-end (Playwright) | 11 checks | `backend/tests_e2e/e2e_ui.py` against a running stack |
+
+## Documentation
+[Architecture](docs/ARCHITECTURE.md) · [Threat model](docs/THREAT_MODEL.md) · [Security](docs/SECURITY.md) · [Cryptography](docs/CRYPTOGRAPHY.md) · [Offline protocol](docs/OFFLINE_PROTOCOL.md) · [Leak attribution](docs/LEAK_ATTRIBUTION.md) · [Database](docs/DATABASE.md) · [API](docs/API_DOCUMENTATION.md) · [Testing](docs/TESTING.md) · [Deployment](docs/DEPLOYMENT.md) · [Environment variables](docs/ENVIRONMENT_VARIABLES.md)
+
+## What is simulated (and what is not)
+- **Simulated:** the time beacon is a single process; in production it would be a drand/tlock threshold network. The SMS gateway writes to an outbox table. Server keys are files behind a KMS-shaped interface rather than an HSM. All data is synthetic.
+- **Real:** every cryptographic operation, the threshold reconstruction, the offline unlock (it runs in the browser with the network cut), the hash-chained ledger, the OCR, and the statistical attribution.

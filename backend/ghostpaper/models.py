@@ -1,0 +1,383 @@
+"""Relational model. Timestamps are integer unix seconds (UTC) taken from the
+server clock (never from clients). Historical rows are append-only by design:
+questions are versioned, approvals/release events/evidence are never updated
+in place except for explicit status columns, and every change is mirrored in
+the hash-chained audit log."""
+from __future__ import annotations
+
+import time
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def now() -> int:
+    return int(time.time())
+
+
+ROLES = ("ADMIN", "SETTER", "REVIEWER", "TRUSTEE", "CENTRE", "INVESTIGATOR")
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(128))
+    role: Mapped[str] = mapped_column(String(16), index=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    centre_id: Mapped[int | None] = mapped_column(ForeignKey("centres.id"), nullable=True)
+    setter_code: Mapped[str | None] = mapped_column(String(16), unique=True, nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    __table_args__ = (CheckConstraint(f"role IN {ROLES}", name="ck_user_role"),)
+
+
+class SessionRow(Base):
+    __tablename__ = "sessions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    csrf_hash: Mapped[str] = mapped_column(String(64))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class Topic(Base):
+    __tablename__ = "topics"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(8), unique=True)
+    name: Mapped[str] = mapped_column(String(128))
+
+
+class Question(Base):
+    __tablename__ = "questions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id"), index=True)
+    setter_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    status: Mapped[str] = mapped_column(String(16), index=True, default="DRAFT")
+    current_version: Mapped[int] = mapped_column(Integer, default=1)
+    approved_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Rasch difficulty (logits). Setter proposes, reviewer calibrates.
+    difficulty_b: Mapped[float] = mapped_column(Float, default=0.0)
+    difficulty_label: Mapped[str] = mapped_column(String(8), default="MEDIUM")
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    updated_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    versions = relationship("QuestionVersion", back_populates="question", order_by="QuestionVersion.version")
+    topic = relationship("Topic")
+    setter = relationship("User")
+    __table_args__ = (
+        CheckConstraint("status IN ('DRAFT','SUBMITTED','APPROVED','REJECTED','RETIRED')", name="ck_q_status"),
+    )
+
+
+class QuestionVersion(Base):
+    __tablename__ = "question_versions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("questions.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    body_enc: Mapped[str] = mapped_column(Text)  # vault-sealed {stem, options, answer, explanation}
+    content_hash: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    question = relationship("Question", back_populates="versions")
+    __table_args__ = (UniqueConstraint("question_id", "version"),)
+
+
+class QuestionReview(Base):
+    __tablename__ = "question_reviews"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("questions.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    reviewer_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    decision: Mapped[str] = mapped_column(String(16))
+    comment: Mapped[str] = mapped_column(Text, default="")
+    calibrated_b: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+
+
+class Centre(Base):
+    __tablename__ = "centres"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(16), unique=True)
+    name: Mapped[str] = mapped_column(String(128))
+    region: Mapped[str] = mapped_column(String(64))
+    ed25519_pk: Mapped[str] = mapped_column(String(64))
+    x25519_pk: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="ACTIVE")
+    connectivity: Mapped[str] = mapped_column(String(16), default="ONLINE")
+    sms_number: Mapped[str] = mapped_column(String(32), default="")
+    credential_issued_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_seen_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    enrollment_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    enrollment_expires: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    __table_args__ = (
+        CheckConstraint("status IN ('ACTIVE','REVOKED','PENDING')", name="ck_centre_status"),
+        CheckConstraint("connectivity IN ('ONLINE','OFFLINE')", name="ck_centre_conn"),
+    )
+
+
+class Trustee(Base):
+    __tablename__ = "trustees"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    slot: Mapped[int] = mapped_column(Integer, unique=True)
+    ed25519_pk: Mapped[str] = mapped_column(String(64))
+    x25519_pk: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="ACTIVE")
+    user = relationship("User")
+    __table_args__ = (CheckConstraint("slot BETWEEN 1 AND 5", name="ck_trustee_slot"),)
+
+
+class Exam(Base):
+    __tablename__ = "exams"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(24), default="DRAFT")
+    release_epoch: Mapped[int] = mapped_column(BigInteger)
+    not_after: Mapped[int] = mapped_column(BigInteger)
+    config_json: Mapped[str] = mapped_column(Text)
+    generation_report: Mapped[str | None] = mapped_column(Text, nullable=True)
+    seal_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # pinned keys, commitments
+    manifest_root: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    manifest_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    manifest_sig: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    manifest_timestamp: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('DRAFT','GENERATED','SEALED','RELEASED','CANCELLED')", name="ck_exam_status"
+        ),
+    )
+
+
+class Paper(Base):
+    __tablename__ = "papers"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), index=True)
+    centre_id: Mapped[int] = mapped_column(ForeignKey("centres.id"), index=True)
+    paper_code: Mapped[str] = mapped_column(String(32), unique=True)
+    composition_enc: Mapped[str] = mapped_column(Text)  # vault-sealed ordered [(qid, version)]
+    paper_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    stats_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    __table_args__ = (UniqueConstraint("exam_id", "centre_id"),)
+
+
+class PackageRow(Base):
+    __tablename__ = "packages"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), index=True)
+    centre_id: Mapped[int] = mapped_column(ForeignKey("centres.id"), index=True)
+    paper_id: Mapped[int] = mapped_column(ForeignKey("papers.id"))
+    package_json: Mapped[str] = mapped_column(Text)
+    package_hash: Mapped[str] = mapped_column(String(64))
+    leaf_index: Mapped[int] = mapped_column(Integer)
+    provisioned_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    __table_args__ = (UniqueConstraint("exam_id", "centre_id"),)
+
+
+class TrusteeShare(Base):
+    __tablename__ = "trustee_shares"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), index=True)
+    trustee_id: Mapped[int] = mapped_column(ForeignKey("trustees.id"))
+    share_index: Mapped[int] = mapped_column(Integer)
+    sealed_share: Mapped[str] = mapped_column(Text)  # sealed to trustee X25519 key
+    __table_args__ = (UniqueConstraint("exam_id", "trustee_id"),)
+
+
+class ReleaseRequest(Base):
+    __tablename__ = "release_requests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), index=True)
+    nonce: Mapped[str] = mapped_column(String(32), unique=True)
+    status: Mapped[str] = mapped_column(String(16), default="OPEN")
+    opens_at: Mapped[int] = mapped_column(BigInteger)
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+
+
+class TrusteeApproval(Base):
+    __tablename__ = "trustee_approvals"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("release_requests.id"), index=True)
+    trustee_id: Mapped[int] = mapped_column(ForeignKey("trustees.id"))
+    decision: Mapped[str] = mapped_column(String(8))
+    message: Mapped[str] = mapped_column(Text)  # canonical signed statement
+    signature: Mapped[str] = mapped_column(String(128))
+    resealed_share: Mapped[str | None] = mapped_column(Text, nullable=True)  # sealed to release_dh key
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    __table_args__ = (UniqueConstraint("request_id", "trustee_id", name="uq_one_vote_per_trustee"),)
+
+
+class ReleaseExecution(Base):
+    __tablename__ = "release_executions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), unique=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("release_requests.id"))
+    trustee_bitmap: Mapped[int] = mapped_column(Integer)
+    time_key_verified: Mapped[bool] = mapped_column(Boolean)
+    tokens_issued: Mapped[int] = mapped_column(Integer)
+    executed_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    beacon_time: Mapped[int] = mapped_column(BigInteger)
+
+
+class ReleaseTokenRow(Base):
+    __tablename__ = "release_tokens"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), index=True)
+    centre_id: Mapped[int] = mapped_column(ForeignKey("centres.id"), index=True)
+    token: Mapped[str] = mapped_column(String(256))
+    nonce: Mapped[str] = mapped_column(String(16))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    channel: Mapped[str] = mapped_column(String(8))
+    issued_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    fetched_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    __table_args__ = (UniqueConstraint("exam_id", "centre_id"),)
+
+
+class SmsOutbox(Base):
+    __tablename__ = "sms_outbox"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    centre_id: Mapped[int] = mapped_column(ForeignKey("centres.id"), index=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"))
+    to_number: Mapped[str] = mapped_column(String(32))
+    body: Mapped[str] = mapped_column(String(256))
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    status: Mapped[str] = mapped_column(String(16), default="SIMULATED_SENT")
+
+
+class CentreEvent(Base):
+    """Events recorded locally on a centre terminal (hash-chained, signed with
+    the centre's Ed25519 key) and synchronised on reconnection."""
+
+    __tablename__ = "centre_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    centre_id: Mapped[int] = mapped_column(ForeignKey("centres.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    event_type: Mapped[str] = mapped_column(String(32))
+    payload: Mapped[str] = mapped_column(Text)
+    device_time: Mapped[int] = mapped_column(BigInteger)
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+    signature: Mapped[str] = mapped_column(String(128))
+    received_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    __table_args__ = (UniqueConstraint("centre_id", "seq"),)
+
+
+class Case(Base):
+    __tablename__ = "cases"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    exam_id: Mapped[int | None] = mapped_column(ForeignKey("exams.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="OPEN")
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+
+
+class Evidence(Base):
+    __tablename__ = "evidence"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"), index=True)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    filename: Mapped[str] = mapped_column(String(256))
+    mime: Mapped[str] = mapped_column(String(128))
+    size: Mapped[int] = mapped_column(BigInteger)
+    kind: Mapped[str] = mapped_column(String(16))
+    storage_path: Mapped[str] = mapped_column(String(512))
+    source_note: Mapped[str] = mapped_column(Text, default="")
+    submitted_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    submitted_at: Mapped[int] = mapped_column(BigInteger, default=now)
+
+
+class EvidenceDerivation(Base):
+    __tablename__ = "evidence_derivations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    evidence_id: Mapped[int] = mapped_column(ForeignKey("evidence.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    tool: Mapped[str] = mapped_column(String(64))
+    params: Mapped[str] = mapped_column(Text, default="{}")
+    output_path: Mapped[str] = mapped_column(String(512))
+    output_sha256: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+
+
+class Analysis(Base):
+    __tablename__ = "analyses"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"), index=True)
+    evidence_id: Mapped[int] = mapped_column(ForeignKey("evidence.id"), index=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"))
+    analyzer_version: Mapped[str] = mapped_column(String(32))
+    params: Mapped[str] = mapped_column(Text)
+    input_sha256: Mapped[str] = mapped_column(String(64))
+    result_json: Mapped[str] = mapped_column(Text)
+    result_sha256: Mapped[str] = mapped_column(String(64))
+    signature: Mapped[str] = mapped_column(String(128))
+    classification: Mapped[str] = mapped_column(String(40))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    ts: Mapped[int] = mapped_column(BigInteger)
+    actor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    actor: Mapped[str] = mapped_column(String(64))
+    event_type: Mapped[str] = mapped_column(String(48), index=True)
+    entity_type: Mapped[str] = mapped_column(String(32), default="")
+    entity_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    outcome: Mapped[str] = mapped_column(String(16))
+    details: Mapped[str] = mapped_column(Text, default="{}")
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+Index("ix_audit_entity", AuditEvent.entity_type, AuditEvent.entity_id)
+
+
+class AuditCheckpoint(Base):
+    __tablename__ = "audit_checkpoints"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    head_hash: Mapped[str] = mapped_column(String(64))
+    signature: Mapped[str] = mapped_column(String(128))
+    beacon_receipt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+
+
+class KeyMetadata(Base):
+    __tablename__ = "key_metadata"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    purpose: Mapped[str] = mapped_column(String(32))
+    owner: Mapped[str] = mapped_column(String(64))
+    algorithm: Mapped[str] = mapped_column(String(16))
+    public_key: Mapped[str] = mapped_column(String(64))
+    fingerprint: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16), default="ACTIVE")
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    __table_args__ = (UniqueConstraint("purpose", "owner", "public_key"),)
