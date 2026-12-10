@@ -167,3 +167,54 @@ def test_tampered_token_with_consumed_nonce_reports_bad_signature_not_replay(see
     with pytest.raises(UnlockError) as e:
         t.unlock(b64e(bytes(raw)), int(time.time()))
     assert e.value.code == "BAD_SIGNATURE"
+
+
+def test_watchdog_events_sync_separately_and_feed_attribution(seeded):
+    """Hall-watchdog events form their own signed chain (domain-separated from the
+    terminal log), sync idempotently, and appear in attribution release context."""
+    import hashlib
+    import json as _json
+
+    from ghostpaper.crypto.primitives import SigningKey, canonical_json
+    from ghostpaper.models import WatchdogEvent
+
+    exam_id = released(seeded)
+    t, bundle, sms, _, c, u = terminal(seeded, exam_id, "C005")
+    sk = SigningKey(b64d(seeded["keys"]["centres"]["C005"]["ed25519_sk"]))
+    with db_session() as db:
+        epoch = db.get(Exam, exam_id).release_epoch
+    evs, prev = [], "0" * 64
+    for i, (etype, payload) in enumerate([("WATCHDOG_ARMED", {}), ("RF_ALERT", {"message": "Bluetooth-like hopping at 2427 MHz", "red_team_tx_active": False}),
+                                          ("RF_ALERT", {"message": "433 test", "red_team_tx_active": True})], start=1):
+        ev = {"seq": i, "type": etype, "payload": payload, "device_time": epoch + 60 * i, "prev_hash": prev}
+        ev["hash"] = hashlib.sha256(bytes.fromhex(prev) + canonical_json({k: ev[k] for k in ("seq", "type", "payload", "device_time")})).hexdigest()
+        ev["signature"] = b64e(sk.sign(b"GP-WATCHDOG-EVT-v1" + bytes.fromhex(ev["hash"])))
+        evs.append(ev)
+        prev = ev["hash"]
+    with db_session() as db:
+        c, u = db.merge(c), db.merge(u)
+        r = svc.sync_centre_events(db, c, u, evs, model=WatchdogEvent, domain=b"GP-WATCHDOG-EVT-v1")
+    assert r["accepted"] == 3
+    # a terminal-domain signature is NOT accepted on the watchdog chain
+    bad = dict(evs[0], seq=4, prev_hash=prev)
+    bad["hash"] = hashlib.sha256(bytes.fromhex(prev) + canonical_json({k: bad[k] for k in ("seq", "type", "payload", "device_time")})).hexdigest()
+    bad["signature"] = b64e(sk.sign(b"GP-CENTRE-EVT-v1" + bytes.fromhex(bad["hash"])))
+    with db_session() as db:
+        c, u = db.merge(c), db.merge(u)
+        assert svc.sync_centre_events(db, c, u, [bad], model=WatchdogEvent, domain=b"GP-WATCHDOG-EVT-v1")["rejected"]
+    # attribution report for a leak of C005's paper shows 1 real alert (red-team test excluded)
+    from ghostpaper.attribution.simulate import make_leak
+    from ghostpaper.models import Case
+    from ghostpaper.services import investigations as inv
+
+    with db_session() as db:
+        invu = db.execute(select(User).where(User.username == "investigator")).scalar_one()
+        exam = db.get(Exam, exam_id)
+        corpus = inv.build_corpus(db, exam)
+        k = next(i for i, p in enumerate(corpus.papers) if p.centre_code == "C005")
+        text, _ = make_leak(corpus, paper_idxs=[k], n=40)
+        case = inv.create_case(db, invu, "wd", exam_id)
+        ev = inv.store_evidence(db, invu, case, "x.txt", "text/plain", text.encode(), "")
+        a = inv.run_analysis(db, invu, case, ev, exam)
+        src = _json.loads(a.result_json)["sources"][0]
+    assert src["centre_code"] == "C005" and src["release_context"]["watchdog_alerts"] == 1

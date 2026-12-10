@@ -285,6 +285,24 @@ class CentreEvent(Base):
     __table_args__ = (UniqueConstraint("centre_id", "seq"),)
 
 
+class WatchdogEvent(Base):
+    """Hall watchdog (RF / Wi-Fi / Bluetooth) events: a separate signed hash
+    chain per centre, domain-separated from the terminal log."""
+
+    __tablename__ = "watchdog_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    centre_id: Mapped[int] = mapped_column(ForeignKey("centres.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    event_type: Mapped[str] = mapped_column(String(32), index=True)
+    payload: Mapped[str] = mapped_column(Text)
+    device_time: Mapped[int] = mapped_column(BigInteger)
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+    signature: Mapped[str] = mapped_column(String(128))
+    received_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    __table_args__ = (UniqueConstraint("centre_id", "seq", name="uq_watchdog_seq"),)
+
+
 class Case(Base):
     __tablename__ = "cases"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

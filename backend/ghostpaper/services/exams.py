@@ -533,14 +533,16 @@ def centre_event_hash(prev: str, ev: dict) -> str:
     return sha256_hex(bytes.fromhex(prev), canonical_json({"seq": ev["seq"], "type": ev["type"], "payload": ev["payload"], "device_time": ev["device_time"]}))
 
 
-def sync_centre_events(db: Session, centre: Centre, actor: User, events: list[dict]) -> dict:
-    """Idempotent, order-checked ingestion of a terminal's signed local log."""
+def sync_centre_events(db: Session, centre: Centre, actor: User, events: list[dict], model=None, domain: bytes = b"GP-CENTRE-EVT-v1", audit_type: str = "CENTRE_SYNC") -> dict:
+    """Idempotent, order-checked ingestion of a device's signed local log
+    (centre terminal, or hall watchdog with model=WatchdogEvent)."""
+    model = model or CentreEvent
     pk = b64d(centre.ed25519_pk)
-    last = db.execute(select(CentreEvent).where(CentreEvent.centre_id == centre.id).order_by(CentreEvent.seq.desc()).limit(1)).scalar_one_or_none()
+    last = db.execute(select(model).where(model.centre_id == centre.id).order_by(model.seq.desc()).limit(1)).scalar_one_or_none()
     accepted = duplicates = 0
     rejected = []
     for ev in sorted(events, key=lambda e: e["seq"]):
-        existing = db.execute(select(CentreEvent).where(CentreEvent.centre_id == centre.id, CentreEvent.seq == ev["seq"])).scalar_one_or_none()
+        existing = db.execute(select(model).where(model.centre_id == centre.id, model.seq == ev["seq"])).scalar_one_or_none()
         if existing:
             if existing.hash == ev.get("hash"):
                 duplicates += 1
@@ -563,17 +565,17 @@ def sync_centre_events(db: Session, centre: Centre, actor: User, events: list[di
             sig = b64d(ev["signature"])
         except Exception:
             sig = b""
-        if not ed25519_verify(pk, b"GP-CENTRE-EVT-v1" + bytes.fromhex(h), sig):
+        if not ed25519_verify(pk, domain + bytes.fromhex(h), sig):
             rejected.append({"seq": ev["seq"], "reason": "signature invalid"})
             continue
-        row = CentreEvent(centre_id=centre.id, seq=ev["seq"], event_type=str(ev["type"])[:32], payload=json.dumps(ev["payload"])[:4000],
+        row = model(centre_id=centre.id, seq=ev["seq"], event_type=str(ev["type"])[:32], payload=json.dumps(ev["payload"])[:4000],
                           device_time=int(ev["device_time"]), prev_hash=prev, hash=h, signature=ev["signature"])
         db.add(row)
         db.flush()
         last = row
         accepted += 1
     centre.last_seen_at = now()
-    audit.record(db, "CENTRE_SYNC", actor=actor, entity_type="centre", entity_id=centre.id, outcome="SUCCESS" if not rejected else "PARTIAL",
+    audit.record(db, audit_type, actor=actor, entity_type="centre", entity_id=centre.id, outcome="SUCCESS" if not rejected else "PARTIAL",
                  details={"accepted": accepted, "duplicates": duplicates, "rejected": len(rejected)})
     return {"accepted": accepted, "duplicates": duplicates, "rejected": rejected, "head_seq": last.seq if last else 0}
 

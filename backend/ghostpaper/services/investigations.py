@@ -217,7 +217,14 @@ def run_analysis(db: Session, actor: User, case: Case, ev: Evidence, exam: Exam,
     for s in result["sources"]:
         tok = db.execute(select(ReleaseTokenRow).where(ReleaseTokenRow.exam_id == exam.id, ReleaseTokenRow.centre_id == s["centre_id"])).scalar_one_or_none()
         unlocks = db.execute(select(CentreEvent).where(CentreEvent.centre_id == s["centre_id"], CentreEvent.event_type == "UNLOCK_SUCCESS")).scalars().all()
+        from ..models import WatchdogEvent
+
+        wd = db.execute(select(WatchdogEvent).where(WatchdogEvent.centre_id == s["centre_id"], WatchdogEvent.event_type.like("%ALERT%"),
+                                                  WatchdogEvent.device_time >= exam.release_epoch - 7200, WatchdogEvent.device_time <= exam.not_after)).scalars().all()
+        wd_real = [w for w in wd if not json.loads(w.payload).get("red_team_tx_active")]
         s["release_context"] = {
+            "watchdog_alerts": len(wd_real),
+            "watchdog_summary": [json.loads(w.payload).get("message", w.event_type) for w in wd_real[:5]],
             "token_channel": tok.channel if tok else None,
             "token_fetched_at": tok.fetched_at if tok else None,
             "synced_unlock_events": [u.device_time for u in unlocks if json.loads(u.payload).get("exam_id") == exam.id],

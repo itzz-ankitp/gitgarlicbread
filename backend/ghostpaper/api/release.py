@@ -172,6 +172,17 @@ def sync(req: SyncReq, user: User = Depends(CENTRE), db: Session = Depends(get_d
     return r
 
 
+@router.post("/centre/watchdog/sync")
+def watchdog_sync(req: SyncReq, user: User = Depends(CENTRE), db: Session = Depends(get_db)):
+    """Hall watchdog events (RF / Wi-Fi / Bluetooth alerts), signed with the centre device key."""
+    from ..models import WatchdogEvent
+
+    c = centre_of(db, user)
+    r = svc.sync_centre_events(db, c, user, req.events, model=WatchdogEvent, domain=b"GP-WATCHDOG-EVT-v1", audit_type="WATCHDOG_SYNC")
+    db.commit()
+    return r
+
+
 class EnrollReq(BaseModel):
     enrollment_code: str = Field(min_length=19, max_length=19)
     ed25519_pk: str = Field(min_length=43, max_length=43)

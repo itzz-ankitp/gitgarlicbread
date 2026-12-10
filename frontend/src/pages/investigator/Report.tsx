@@ -109,6 +109,12 @@ export default function Report() {
               <b className="mono">{x.centre_code}</b> release context: token via {x.release_context.token_channel ?? "-"}
               {x.release_context.token_fetched_at ? `, fetched ${fmtTime(x.release_context.token_fetched_at)}` : ""}
               {x.release_context.synced_unlock_events.length ? `, device unlock logged at ${x.release_context.synced_unlock_events.map((t: number) => fmtTime(t)).join(", ")}` : ", no synchronised unlock events"}. {x.release_context.note}
+              {x.release_context.watchdog_alerts != null && (
+                <div style={{ marginTop: 6 }}>
+                  <b>Hall watchdog:</b> {x.release_context.watchdog_alerts} RF/wireless alert(s) during the release window (red-team tests excluded)
+                  {x.release_context.watchdog_summary?.length ? `: ${x.release_context.watchdog_summary.join("; ")}` : "."}
+                </div>
+              )}
             </div>
           ))}
           {r.hypotheses.length > 0 && (

@@ -49,12 +49,16 @@ Docker: `cp .env.example .env && docker compose up --build`, then seed with `doc
 
 | Suite | Count | Command |
 |---|---|---|
-| Backend: unit, integration and security | 116 | `backend/scripts/test.sh` (~4.5 min) |
+| Backend: unit, integration and security | 117 | `backend/scripts/test.sh` (~4.5 min) |
 | TypeScript ↔ Python conformance | 4 + 5 checks | see [TESTING.md](docs/TESTING.md) |
 | Browser end-to-end (Playwright) | 11 checks | `backend/tests_e2e/e2e_ui.py` against a running stack |
+| Hall watchdog (simulated radio) | 14 | `cd watchdog && ../backend/.venv/bin/python -m pytest` |
+
+## Hall Watchdog (desktop app + SDR)
+A native desktop console that watches the exam hall for transmitting devices using the **dspR-A100 SDR** plus the laptop's Wi-Fi and Bluetooth. It includes a live red-team test transmitter on the same SDR, and its alerts go into a signed ledger that feeds leak attribution. Launch it from the **Ghost Paper Watchdog** icon on the Desktop (`watchdog/install_desktop.sh`), or with `watchdog/run.sh [--simulate]`. See [WATCHDOG.md](docs/WATCHDOG.md).
 
 ## Documentation
-[Architecture](docs/ARCHITECTURE.md) · [Threat model](docs/THREAT_MODEL.md) · [Security](docs/SECURITY.md) · [Cryptography](docs/CRYPTOGRAPHY.md) · [Offline protocol](docs/OFFLINE_PROTOCOL.md) · [Leak attribution](docs/LEAK_ATTRIBUTION.md) · [Database](docs/DATABASE.md) · [API](docs/API_DOCUMENTATION.md) · [Testing](docs/TESTING.md) · [Deployment](docs/DEPLOYMENT.md) · [Environment variables](docs/ENVIRONMENT_VARIABLES.md)
+[Architecture](docs/ARCHITECTURE.md) · [Hall watchdog](docs/WATCHDOG.md) · [Threat model](docs/THREAT_MODEL.md) · [Security](docs/SECURITY.md) · [Cryptography](docs/CRYPTOGRAPHY.md) · [Offline protocol](docs/OFFLINE_PROTOCOL.md) · [Leak attribution](docs/LEAK_ATTRIBUTION.md) · [Database](docs/DATABASE.md) · [API](docs/API_DOCUMENTATION.md) · [Testing](docs/TESTING.md) · [Deployment](docs/DEPLOYMENT.md) · [Environment variables](docs/ENVIRONMENT_VARIABLES.md)
 
 ## What is simulated (and what is not)
 - **Simulated:** the time beacon is a single process; in production it would be a drand/tlock threshold network. The SMS gateway writes to an outbox table. Server keys are files behind a KMS-shaped interface rather than an HSM. All data is synthetic.

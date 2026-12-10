@@ -136,6 +136,19 @@ def sms(exam_id: int | None = None, user: User = Depends(ADMIN), db: Session = D
     return [{"id": s.id, "centre": c.code, "to": s.to_number, "exam_id": s.exam_id, "body": s.body, "chars": len(s.body), "status": s.status, "at": s.created_at} for s, c in db.execute(q.limit(200)).all()]
 
 
+@router.get("/watchdog")
+def watchdog(centre_id: int | None = None, alerts_only: bool = True, user: User = Depends(require("ADMIN", "INVESTIGATOR")), db: Session = Depends(get_db)):
+    from ..models import WatchdogEvent
+
+    q = select(WatchdogEvent, Centre).join(Centre, Centre.id == WatchdogEvent.centre_id).order_by(WatchdogEvent.device_time.desc())
+    if centre_id:
+        q = q.where(WatchdogEvent.centre_id == centre_id)
+    if alerts_only:
+        q = q.where(WatchdogEvent.event_type.like("%ALERT%"))
+    return [{"centre": c.code, "seq": e.seq, "type": e.event_type, "device_time": e.device_time, "payload": json.loads(e.payload), "hash": e.hash}
+            for e, c in db.execute(q.limit(300)).all()]
+
+
 # ------------------------------------------------------------------ centres
 @router.get("/centres")
 def centres(q: str = "", status: str = "", connectivity: str = "", page: int = Query(1, ge=1), size: int = Query(50, ge=1, le=200),
