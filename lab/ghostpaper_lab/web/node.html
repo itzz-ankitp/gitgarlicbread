@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghost Paper · Exam Station</title>
+<style>
+:root{--ink:#0f1110;--ink2:#161917;--ink3:#1f2320;--rule:#2b302c;--paper:#ece8de;--paper2:#bdb9ae;--muted:#8a877d;--seal:#e0533d;--ok:#8fc27e;--amber:#dca543;--steel:#86a9c9;
+--serif:"Noto Serif","DejaVu Serif",Georgia,serif;--sans:Ubuntu,"Noto Sans","DejaVu Sans",system-ui,sans-serif;--mono:"Ubuntu Mono","DejaVu Sans Mono",monospace}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:radial-gradient(1100px 600px at 80% -10%,#1b2420,transparent 60%),var(--ink);color:var(--paper);font:400 17px/1.55 var(--sans);user-select:none;-webkit-user-select:none;overflow:hidden}
+button{font:inherit;cursor:pointer}input{font:inherit}
+.center{height:100vh;display:grid;place-items:center;padding:24px}
+.card{width:min(520px,100%);background:linear-gradient(180deg,#181b19,var(--ink2));border:1px solid var(--rule);border-radius:14px;padding:36px;box-shadow:0 30px 80px -30px #000}
+.mark{display:flex;align-items:center;gap:10px;font:400 22px var(--serif);margin-bottom:26px}.mark i{width:12px;height:12px;border-radius:50%;background:var(--seal);display:inline-block}
+.lbl{font:600 12px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+h1{font:400 40px/1.1 var(--serif);margin:6px 0 10px}h2{font:400 28px var(--serif);margin:0}
+.dim{color:var(--paper2)}.muted{color:var(--muted)}
+.code{font:600 64px/1 var(--mono);letter-spacing:.08em;margin:22px 0;color:var(--paper);text-align:center;background:var(--ink3);border:1px solid var(--rule);border-radius:12px;padding:22px}
+.field{display:block;margin:16px 0}.field span{display:block;margin-bottom:6px}
+.field input{width:100%;height:52px;padding:0 16px;border-radius:10px;border:1px solid #3a403b;background:var(--ink);color:var(--paper);font-size:20px;letter-spacing:.04em;user-select:text}
+.field input:focus{outline:none;border-color:var(--paper2)}
+.btn{height:52px;padding:0 24px;border-radius:10px;border:1px solid #3a403b;background:var(--ink3);color:var(--paper);font-weight:500}
+.btn:hover:not(:disabled){border-color:var(--paper2)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--paper);color:var(--ink);border-color:var(--paper);width:100%}
+.btn.seal{background:var(--seal);border-color:var(--seal);color:#150806}
+.err{color:var(--seal);min-height:24px;margin-top:10px}
+.pulse{width:10px;height:10px;border-radius:50%;background:var(--amber);display:inline-block;animation:p 1.6s infinite}
+@keyframes p{50%{opacity:.25}}
+/* exam */
+.exam{display:grid;grid-template-rows:auto 1fr auto;height:100vh}
+.top{display:flex;align-items:center;gap:24px;padding:14px 28px;border-bottom:1px solid var(--rule);background:#121513}
+.top .t{font:400 22px var(--serif)}.top .who{margin-left:auto;text-align:right;font-size:14px}.top .who b{display:block;font-size:16px}
+.timer{font:600 30px var(--mono);padding:6px 14px;border-radius:10px;background:var(--ink3);border:1px solid var(--rule);min-width:150px;text-align:center}
+.timer.low{color:var(--seal);border-color:#e0533d88}
+.body{display:grid;grid-template-columns:1fr 340px;min-height:0}
+.q{padding:30px 44px;overflow:auto}
+.qh{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+.stem{font:400 24px/1.5 var(--serif);margin-bottom:26px;max-width:900px}
+.opt{display:flex;gap:16px;align-items:center;width:100%;max-width:900px;text-align:left;padding:16px 20px;margin:10px 0;border-radius:12px;border:1px solid var(--rule);background:var(--ink2);color:var(--paper);font-size:19px}
+.opt:hover{border-color:#4a514b}.opt .k{width:34px;height:34px;flex:none;border-radius:50%;border:1.5px solid #4a514b;display:grid;place-items:center;font:600 15px var(--mono);color:var(--paper2)}
+.opt.on{border-color:var(--steel);background:#86a9c91c}.opt.on .k{background:var(--steel);border-color:var(--steel);color:var(--ink)}
+.side{border-left:1px solid var(--rule);padding:22px;overflow:auto;background:#121513}
+.pal{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin:12px 0 18px}
+.pal button{height:40px;border-radius:8px;border:1px solid var(--rule);background:var(--ink2);color:var(--paper2);font:600 14px var(--mono)}
+.pal button.a{background:#8fc27e2a;border-color:var(--ok);color:var(--ok)}.pal button.m{background:#dca5432a;border-color:var(--amber);color:var(--amber)}
+.pal button.v{border-color:#4a514b;color:var(--paper)}.pal button.cur{outline:2px solid var(--paper);outline-offset:1px}
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;font-size:13px;color:var(--paper2)}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid}
+.bar{display:flex;gap:12px;align-items:center;padding:14px 28px;border-top:1px solid var(--rule);background:#121513}
+.sync{font-size:14px;margin-right:auto}.sync.ok{color:var(--ok)}.sync.warn{color:var(--amber)}
+.sec{font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--steel);margin:16px 0 4px}
+.overlay{position:fixed;inset:0;background:#000c;display:grid;place-items:center;z-index:9;padding:24px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}.stats div{background:var(--ink3);border:1px solid var(--rule);border-radius:10px;padding:14px;text-align:center}.stats b{display:block;font:400 34px var(--serif)}
+.foot{position:fixed;left:24px;bottom:16px;font:400 12px var(--mono);color:var(--muted)}
+</style>
+</head>
+<body oncontextmenu="return false">
+<div id="app"></div>
+<div class="foot" id="foot"></div>
+<script>
+"use strict";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstElementChild; };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, ...j };
+}
+// Exam screen: nothing to copy, print or reload by accident.
+for (const ev of ["copy", "cut", "paste", "dragstart", "selectstart"]) document.addEventListener(ev, (e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); });
+document.addEventListener("keydown", (e) => { if (e.key === "F5" || (e.ctrlKey && ["r", "p", "s", "u", "c"].includes(e.key.toLowerCase()))) e.preventDefault(); });
+
+let S = {}, paper = null, cur = 0, marked = new Set(), visited = new Set(), msgSeen = 0, lastRender = "";
+const app = document.getElementById("app");
+
+function screen(html) { app.replaceChildren($(html)); }
+
+function fmt(s) { if (s == null) return "--:--:--"; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return [h, m, x].map((v) => String(v).padStart(2, "0")).join(":"); }
+
+function renderStatic() {
+  const ex = S.exam || {};
+  const key = JSON.stringify([S.phase, S.code, S.seat, ex.state, S.session && S.session.roll, S.session && S.session.submitted, !!paper]);
+  if (key === lastRender && paper) return false;
+  lastRender = key;
+  const brand = `<div class="mark"><i></i>Ghost Paper <span class="muted" style="font-size:15px;margin-left:6px">exam station</span></div>`;
+  if (S.phase === "SEARCHING" || !S.phase) return screen(`<div class="center"><div class="card">${brand}<div class="lbl"><span class="pulse"></span>&nbsp; Connecting</div><h1>Looking for the lab master…</h1><p class="dim">This computer is not yet connected to the invigilator's console. Check the network cable. Nothing needs to be done on this screen.</p></div></div>`);
+  if (S.phase === "PENDING") return screen(`<div class="center"><div class="card">${brand}<div class="lbl">Station pairing · ${esc(S.lab_name)}</div><h1>Show this code to the invigilator</h1><div class="code">${esc(S.code)}</div><p class="dim">The invigilator approves this computer only if the same code appears on the master console. A different code means this computer is talking to the wrong machine.</p></div></div>`);
+  if (S.phase === "PAIRING_REFUSED") return screen(`<div class="center"><div class="card">${brand}<h1>Pairing refused</h1><p class="dim">${esc(S.error)}</p></div></div>`);
+  const seat = S.seat ? `Seat ${esc(S.seat)}` : "";
+  if (!S.session) {
+    if (!["UNLOCKED", "RUNNING", "PAUSED"].includes(ex.state)) return screen(`<div class="center"><div class="card">${brand}<div class="lbl">${seat} · ${esc(S.lab_name)}</div><h1>Please wait</h1><p class="dim">${ex.state === "ENDED" ? "The examination has ended." : "Sign-in opens when the question paper has been released by the examination authority. The invigilator will tell you when to begin."}</p>${ex.code ? `<p class="muted">${esc(ex.code)} · ${esc(ex.title)}</p>` : ""}</div></div>`);
+    screen(`<div class="center"><form class="card" id="f" autocomplete="off">${brand}<div class="lbl">${seat} · ${esc(ex.code || "")}</div><h1>Candidate sign-in</h1>
+      <label class="field"><span class="dim">Roll number</span><input id="roll" required autofocus inputmode="text" spellcheck="false"></label>
+      <label class="field"><span class="dim">Date of birth <span class="muted">(DD-MM-YYYY)</span></span><input id="dob" required placeholder="DD-MM-YYYY" inputmode="numeric" maxlength="10"></label>
+      <label class="field"><span class="dim">Access code <span class="muted">(only if the invigilator gave you one)</span></span><input id="code" spellcheck="false"></label>
+      <button class="btn primary" id="go">Sign in</button><div class="err" id="err"></div></form></div>`);
+    const dob = document.getElementById("dob");
+    dob.addEventListener("input", () => { const d = dob.value.replace(/\D/g, "").slice(0, 8); dob.value = [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join("-"); });
+    document.getElementById("f").onsubmit = async (e) => {
+      e.preventDefault();
+      const b = document.getElementById("go"); b.disabled = true;
+      const r = await api("/api/login", { roll: document.getElementById("roll").value, dob: dob.value, access_code: document.getElementById("code").value });
+      b.disabled = false;
+      if (!r.ok) { document.getElementById("err").textContent = r.error || "Sign-in failed"; return; }
+      lastRender = ""; await tick();
+    };
+    return;
+  }
+  if (S.session.submitted || ex.state === "ENDED" || ex.remaining_s === 0) {
+    const n = paper ? Object.keys(paper.answers).length : null;
+    paper = null;
+    return screen(`<div class="center"><div class="card">${brand}<div class="lbl">${seat} · ${esc(S.session.roll)}</div><h1>${S.session.submitted ? "Responses submitted" : "Time is over"}</h1><p class="dim">Thank you, ${esc(S.session.name)}. Your responses have been recorded and signed by this station${n != null ? ` (${n} answered)` : ""}. Please remain seated until the invigilator lets you leave.</p></div></div>`);
+  }
+  if (ex.state === "UNLOCKED") return screen(`<div class="center"><div class="card">${brand}<div class="lbl">${seat} · ${esc(S.session.roll)}</div><h1>Welcome, ${esc(S.session.name)}</h1><p class="dim">You are signed in. The examination begins when the invigilator starts it. Read the instructions:</p><ul class="dim"><li>Choose one option per question. You can change or clear it until you submit.</li><li>Every answer is saved immediately; a power or network cut does not lose it.</li><li>Use “Mark for review” to come back to a question.</li><li>Submitting is final.</li></ul></div></div>`);
+  return null;
+}
+
+async function loadPaper() {
+  const r = await api("/api/paper", {});
+  if (r.ok) { paper = r; cur = Math.min(cur, paper.questions.length - 1); visited.add(cur); drawExam(); }
+}
+
+function drawExam() {
+  const ex = S.exam || {}, q = paper.questions[cur], ans = paper.answers;
+  let palette = "", lastSec = null;
+  paper.questions.forEach((x, i) => {
+    if (x.section !== lastSec) { palette += `<div class="sec" style="grid-column:1/-1">${esc(x.section)}</div>`; lastSec = x.section; }
+    const c = marked.has(x.n) ? "m" : ans[x.n] !== undefined ? "a" : visited.has(i) ? "v" : "";
+    palette += `<button class="${c} ${i === cur ? "cur" : ""}" data-i="${i}">${i + 1}</button>`;
+  });
+  const answered = Object.keys(ans).length;
+  screen(`<div class="exam">
+    <div class="top"><div><div class="lbl">${esc(ex.code)} · Seat ${esc(S.seat)}</div><div class="t">${esc(paper.title || ex.title)}</div></div>
+      <div class="timer" id="timer">${fmt(ex.remaining_s)}</div>
+      <div class="who"><b>${esc(S.session.name)}</b><span class="muted">${esc(S.session.roll)}</span></div></div>
+    <div class="body"><div class="q">
+      <div class="qh"><div><div class="sec" style="margin:0">${esc(q.section)}</div><h2>Question ${cur + 1} <span class="muted" style="font-size:18px">of ${paper.questions.length}</span></h2></div><span class="muted">${q.marks} mark${q.marks > 1 ? "s" : ""}</span></div>
+      <div class="stem">${esc(q.stem)}</div>
+      ${q.options.map((o, k) => `<button class="opt ${ans[q.n] === o.i ? "on" : ""}" data-o="${o.i}"><span class="k">${"ABCDEFGH"[k]}</span><span>${esc(o.text)}</span></button>`).join("")}
+    </div><div class="side"><div class="lbl">Questions</div><div class="pal">${palette}</div>
+      <div class="legend"><span><i style="background:#8fc27e2a;border-color:var(--ok)"></i>Answered · ${answered}</span><span><i style="background:#dca5432a;border-color:var(--amber)"></i>For review · ${marked.size}</span><span><i style="border-color:#4a514b"></i>Seen, no answer</span><span><i style="border-color:var(--rule)"></i>Not visited</span></div></div></div>
+    <div class="bar"><span class="sync ${S.pending ? "warn" : "ok"}" id="sync">${S.pending ? `● ${S.pending} answer(s) saved on this computer, sending…` : "● All answers saved with the invigilator"}</span>
+      <button class="btn" id="clr">Clear answer</button><button class="btn" id="mrk">${marked.has(q.n) ? "Unmark review" : "Mark for review"}</button>
+      <button class="btn" id="prv" ${cur === 0 ? "disabled" : ""}>← Previous</button><button class="btn" id="nxt" ${cur === paper.questions.length - 1 ? "disabled" : ""}>Save &amp; next →</button>
+      <button class="btn seal" id="sub">Submit</button></div></div>`);
+  app.querySelectorAll(".opt").forEach((b) => b.onclick = () => choose(q.n, Number(b.dataset.o)));
+  app.querySelectorAll(".pal button").forEach((b) => b.onclick = () => go(Number(b.dataset.i)));
+  document.getElementById("clr").onclick = () => choose(q.n, null);
+  document.getElementById("mrk").onclick = () => { marked.has(q.n) ? marked.delete(q.n) : marked.add(q.n); drawExam(); };
+  document.getElementById("prv").onclick = () => go(cur - 1);
+  document.getElementById("nxt").onclick = () => go(cur + 1);
+  document.getElementById("sub").onclick = confirmSubmit;
+}
+function go(i) { if (i < 0 || i >= paper.questions.length) return; cur = i; visited.add(i); drawExam(); }
+async function choose(n, opt) {
+  const prev = paper.answers[n];
+  if (opt === null) delete paper.answers[n]; else paper.answers[n] = opt;
+  drawExam();
+  const r = await api("/api/answer", { q: n, opt });
+  if (!r.ok) { if (prev === undefined) delete paper.answers[n]; else paper.answers[n] = prev; drawExam(); alertBox(r.error || "Answer not accepted"); }
+  else { S.pending = r.pending; const s = document.getElementById("sync"); if (s) { s.className = "sync " + (r.pending ? "warn" : "ok"); s.textContent = r.pending ? `● ${r.pending} answer(s) saved on this computer, sending…` : "● All answers saved with the invigilator"; } }
+}
+function alertBox(t, title = "Notice") {
+  const o = $(`<div class="overlay"><div class="card"><div class="lbl">${esc(title)}</div><h2 style="margin:10px 0 16px">${esc(t)}</h2><button class="btn primary">OK</button></div></div>`);
+  o.querySelector("button").onclick = () => o.remove(); document.body.append(o);
+}
+function confirmSubmit() {
+  const total = paper.questions.length, a = Object.keys(paper.answers).length;
+  const o = $(`<div class="overlay"><div class="card"><div class="lbl">Final submission</div><h1>Submit your responses?</h1>
+    <div class="stats"><div><b>${a}</b>answered</div><div><b>${total - a}</b>not answered</div><div><b>${marked.size}</b>for review</div></div>
+    <p class="dim">After submitting you cannot change any answer.</p><div style="display:flex;gap:12px"><button class="btn" id="no" style="flex:1">Go back</button><button class="btn seal" id="yes" style="flex:1">Submit now</button></div><div class="err" id="serr"></div></div></div>`);
+  document.body.append(o);
+  o.querySelector("#no").onclick = () => o.remove();
+  o.querySelector("#yes").onclick = async () => { const r = await api("/api/submit", {}); if (r.ok) { o.remove(); lastRender = ""; await tick(); } else o.querySelector("#serr").textContent = r.error; };
+}
+
+async function tick() {
+  try { S = await api("/api/status"); } catch { S = { phase: "SEARCHING" }; }
+  document.getElementById("foot").textContent = `station ${S.node_id || ""}${S.seat ? " · seat " + S.seat : ""}${S.connected === false ? " · reconnecting…" : ""}`;
+  if (S.message && S.message.t !== msgSeen) { msgSeen = S.message.t; alertBox(S.message.text, "Message from the invigilator"); }
+  const ex = S.exam || {};
+  const running = S.session && !S.session.submitted && ["RUNNING", "PAUSED"].includes(ex.state) && ex.remaining_s !== 0;
+  if (!running) { paper = null; renderStatic(); return; }
+  if (!paper) { lastRender = ""; await loadPaper(); }
+  const t = document.getElementById("timer");
+  if (t) { t.textContent = fmt(ex.remaining_s); t.className = "timer" + (ex.remaining_s != null && ex.remaining_s < 300 ? " low" : ""); }
+  let p = document.getElementById("paused");
+  if (ex.state === "PAUSED" && !p) document.body.append($(`<div class="overlay" id="paused"><div class="card"><div class="lbl">Paused by the invigilator</div><h1>Please wait</h1><p class="dim">The clock is stopped. Your answers are safe.</p></div></div>`));
+  if (ex.state !== "PAUSED" && p) p.remove();
+}
+tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>

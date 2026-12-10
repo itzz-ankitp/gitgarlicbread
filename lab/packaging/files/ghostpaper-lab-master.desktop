@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ghost Paper Lab Master
+Comment=Invigilator console for the CBT lab
+Exec=gp-lab-master run
+Icon=security-high
+Terminal=false
+Categories=Education;Security;

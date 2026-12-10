@@ -1,0 +1,24 @@
+[Unit]
+Description=Ghost Paper exam station
+Documentation=file:///usr/share/doc/ghostpaper-lab-node/README.md
+After=network-online.target ghostpaper-lab-firewall.service
+Wants=network-online.target
+
+[Service]
+# Runs as root: it applies / reverts the station lockdown when the paired master asks,
+# and reads /proc and /sys for the integrity checks. It never executes commands it is sent.
+ExecStart=/usr/bin/gp-lab-node run
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+StateDirectory=ghostpaper-lab
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

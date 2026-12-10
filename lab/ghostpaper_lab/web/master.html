@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghost Paper · Lab Master</title>
+<style>
+:root{--ink:#0e100f;--ink1:#141715;--ink2:#1a1d1b;--ink3:#232724;--rule:#2b302c;--rule2:#3b413c;--paper:#ece8de;--paper2:#bdb9ae;--muted:#878479;--seal:#e0533d;--ok:#8fc27e;--amber:#dca543;--steel:#86a9c9;
+--serif:"Noto Serif","DejaVu Serif",Georgia,serif;--sans:Ubuntu,"Noto Sans","DejaVu Sans",system-ui,sans-serif;--mono:"Ubuntu Mono","DejaVu Sans Mono",monospace}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:radial-gradient(1200px 600px at 85% -10%,#1b2420,transparent 60%),radial-gradient(900px 500px at -10% 110%,#1e1714,transparent 55%),var(--ink);background-attachment:fixed;color:var(--paper);font:400 14px/1.5 var(--sans);min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit}
+.lbl{font:600 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.muted{color:var(--muted)}.dim{color:var(--paper2)}.ok{color:var(--ok)}.bad{color:var(--seal)}.warn{color:var(--amber)}
+.mono{font-family:var(--mono)}
+.btn{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--rule2);background:var(--ink2);color:var(--paper);cursor:pointer;white-space:nowrap;font-weight:500;font-size:13px}
+.btn:hover:not(:disabled){border-color:var(--paper2)}.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.primary{background:var(--paper);color:var(--ink);border-color:var(--paper)}.btn.seal{background:var(--seal);border-color:var(--seal);color:#150806}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}.btn.ghost{background:transparent;border-color:transparent;color:var(--paper2)}
+input,select,textarea{background:var(--ink);border:1px solid var(--rule2);border-radius:8px;padding:8px 10px;width:100%}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--paper2)}
+.badge{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:6px;font:600 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--rule2);color:var(--paper2)}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.badge.ok{color:var(--ok);border-color:#8fc27e55;background:#8fc27e14}.badge.bad{color:var(--seal);border-color:#e0533d66;background:#e0533d14}.badge.warn{color:var(--amber);border-color:#dca54355;background:#dca54314}.badge.info{color:var(--steel);border-color:#86a9c955;background:#86a9c914}
+/* lock screen */
+.lock{min-height:100vh;display:grid;grid-template-columns:1.1fr 1fr}
+.lock aside{padding:56px;display:flex;flex-direction:column;justify-content:space-between;border-right:1px solid var(--rule);background:linear-gradient(180deg,#141715,#0f1110)}
+.lock h1{font:400 58px/1.02 var(--serif);margin:16px 0}
+.lock form{align-self:center;justify-self:center;width:min(420px,90%)}
+.factor{display:flex;gap:14px;align-items:center;padding:16px;border:1px solid var(--rule);border-radius:12px;background:var(--ink1);margin-bottom:12px}
+.factor .ic{width:42px;height:42px;border-radius:10px;display:grid;place-items:center;background:var(--ink3);flex:none}
+.factor.on{border-color:#8fc27e66}.factor.on .ic{background:#8fc27e22;color:var(--ok)}
+.brand{display:flex;gap:10px;align-items:center;font:400 22px var(--serif)}.brand i{width:11px;height:11px;border-radius:50%;background:var(--seal);display:inline-block}
+/* console */
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:18px;padding:12px 26px;border-bottom:1px solid var(--rule);background:color-mix(in srgb,var(--ink) 90%,transparent);backdrop-filter:blur(6px)}
+.top .grow{flex:1}.clock{font:400 13px var(--mono);color:var(--paper2)}
+.countdown{font:600 22px var(--mono);padding:4px 12px;border-radius:8px;background:var(--ink2);border:1px solid var(--rule)}
+.wrap{padding:22px 26px;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;max-width:1700px}
+.panel{background:linear-gradient(180deg,#171a18,var(--ink1) 60px);border:1px solid var(--rule);border-radius:12px;box-shadow:0 14px 34px -22px #000;min-width:0}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;border-bottom:1px solid var(--rule)}
+.ph h3{margin:0;font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--paper2)}
+.pb{padding:16px}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid var(--rule);border-radius:12px;background:linear-gradient(180deg,#171a18,var(--ink1));margin-bottom:20px;overflow:hidden}
+.stat{padding:14px 18px;border-right:1px solid var(--rule)}.stat:last-child{border-right:0}.stat b{display:block;font:400 32px/1.1 var(--serif);margin-top:6px}.stat small{color:var(--muted);font-size:12px}
+.steps{display:grid}
+.step{display:grid;grid-template-columns:36px 1fr auto;gap:14px;align-items:center;padding:14px 16px;border-top:1px solid var(--rule)}
+.step:first-child{border-top:0}
+.step .n{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:600 13px var(--mono);border:1.5px solid var(--rule2);color:var(--muted)}
+.step.done .n{background:var(--ok);border-color:var(--ok);color:var(--ink)}.step.now .n{border-color:var(--paper);color:var(--paper)}
+.step h4{margin:0;font:400 18px var(--serif)}.step .s{color:var(--paper2);font-size:13px}
+.step .a{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.seat{border:1px solid var(--rule);border-radius:12px;padding:12px 14px;background:var(--ink1);position:relative;min-height:128px}
+.seat.online{border-color:#8fc27e44}.seat.offline{border-color:#e0533d77;background:#e0533d0d}.seat.pending{border-color:#dca54377;background:#dca5430b;border-style:dashed}.seat.alert{box-shadow:0 0 0 1px var(--seal) inset}
+.seat .hd{display:flex;justify-content:space-between;align-items:center}.seat .nm{font:400 22px var(--serif)}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:var(--muted)}.dot.on{background:var(--ok);box-shadow:0 0 0 4px #8fc27e22}.dot.off{background:var(--seal)}
+.seat .code{font:600 26px var(--mono);letter-spacing:.06em;margin:6px 0}
+.prog{height:6px;border-radius:3px;background:var(--ink3);overflow:hidden;margin:8px 0 4px}.prog div{height:100%;background:var(--steel)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.alerts{max-height:430px;overflow:auto}.al{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;padding:10px 16px;border-top:1px solid var(--rule);font-size:13px}.al:first-child{border-top:0}
+.ledger{max-height:300px;overflow:auto;font:400 12px var(--mono)}.ledger div{padding:6px 16px;border-top:1px solid var(--rule);display:flex;gap:10px}.ledger span{color:var(--muted);width:44px;flex:none}
+.scrim{position:fixed;inset:0;background:#000b;display:grid;place-items:center;z-index:20;padding:16px}
+.dlg{width:min(560px,100%);background:var(--ink1);border:1px solid var(--rule2);border-radius:14px;box-shadow:0 40px 100px #000d}
+.dlg .ph h3{font:400 24px var(--serif);letter-spacing:0;text-transform:none;color:var(--paper)}
+.dlg .pb label{display:block;margin-bottom:12px}.dlg .pb label span{display:block;margin-bottom:5px}
+.foot{display:flex;justify-content:flex-end;gap:10px;padding:14px 16px;border-top:1px solid var(--rule)}
+.toast{position:fixed;right:20px;bottom:20px;z-index:30;display:flex;flex-direction:column;gap:8px}
+.toast div{background:var(--ink2);border:1px solid var(--rule2);border-left:3px solid var(--ok);padding:10px 14px;border-radius:8px;max-width:420px}
+.toast div.bad{border-left-color:var(--seal)}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+@media(max-width:1100px){.wrap{grid-template-columns:1fr}.lock{grid-template-columns:1fr}.lock aside{display:none}.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+const $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstElementChild; };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let TOKEN = null, S = null, busy = false, central = null;
+async function api(path, body) {
+  const r = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "Content-Type": "application/json", ...(TOKEN ? { "X-GP-Admin": TOKEN } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && j.code === "LOCKED") TOKEN = null;
+  return { ok: r.ok, ...j };
+}
+function toast(t, bad) { const d = $(`<div class="${bad ? "bad" : ""}">${esc(t)}</div>`); document.getElementById("toast").append(d); setTimeout(() => d.remove(), 5000); }
+async function act(action, body = {}, okMsg) {
+  if (busy) return; busy = true;
+  try { const r = await api("/api/" + action, body); if (!r.ok) toast(r.error || "Refused", true); else if (okMsg) toast(okMsg); await refresh(); return r; }
+  finally { busy = false; }
+}
+const fmtT = (t) => t ? new Date(t * 1000).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "-";
+const hms = (s) => s == null ? "--:--:--" : [Math.floor(s / 3600), Math.floor(s % 3600 / 60), s % 60].map((v) => String(v).padStart(2, "0")).join(":");
+const usbIcon = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 2h6v6H9zM7 8h10v10a5 5 0 0 1-10 0z"/><path d="M10.5 4.5h.01M13.5 4.5h.01"/></svg>`;
+const keyIcon = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>`;
+
+function dialog(title, body, onOk, okLabel = "Confirm", seal = false) {
+  const d = $(`<div class="scrim"><div class="dlg"><div class="ph"><h3>${esc(title)}</h3><button class="btn ghost" data-x>✕</button></div><div class="pb">${body}</div><div class="foot"><button class="btn" data-x>Cancel</button><button class="btn ${seal ? "seal" : "primary"}" data-ok>${esc(okLabel)}</button></div></div></div>`);
+  d.querySelectorAll("[data-x]").forEach((b) => b.onclick = () => d.remove());
+  d.querySelector("[data-ok]").onclick = async () => { const v = Object.fromEntries([...d.querySelectorAll("[name]")].map((i) => [i.name, i.type === "checkbox" ? i.checked : i.value])); if ((await onOk(v, d)) !== false) d.remove(); };
+  document.body.append(d); const f = d.querySelector("input,textarea,select"); if (f) f.focus();
+  return d;
+}
+function pickFile(accept, cb) { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.onchange = async () => { if (i.files[0]) cb(await i.files[0].text(), i.files[0].name); }; i.click(); }
+
+// ------------------------------------------------------------------ locked
+function renderLocked() {
+  const app = document.getElementById("app");
+  if (!S.initialised) {
+    app.replaceChildren($(`<div class="lock"><aside><div class="brand"><i></i>Ghost Paper · Lab Master</div><div><div class="lbl">Not set up</div><h1>This computer is not a lab master yet.</h1></div><div class="muted mono">one-time setup</div></aside>
+      <div style="align-self:center;justify-self:center;width:min(520px,90%)"><div class="lbl">One-time setup</div><h2 style="font:400 30px var(--serif)">Insert a pendrive, then run in a terminal:</h2>
+      <pre style="background:var(--ink1);border:1px solid var(--rule);border-radius:10px;padding:14px;white-space:pre-wrap">gp-lab-master init --usb /media/$USER/&lt;PENDRIVE&gt; --lab-name "Lab 1"</pre>
+      <p class="dim">It asks for a passphrase. The pendrive then carries one secret and the passphrase is the other. Keep them with different people.</p></div></div>`));
+    return;
+  }
+  const usb = S.usb_found.length > 0;
+  const keep = document.getElementById("pw")?.value || "";
+  app.replaceChildren($(`<div class="lock"><aside><div class="brand"><i></i>Ghost Paper · Lab Master</div>
+    <div><div class="lbl">Invigilator console</div><h1>Two keys open this console. Neither opens the paper.</h1>
+    <p class="dim" style="max-width:520px">The pendrive and the passphrase together unlock this lab's station control and the centre identity. The question paper itself still opens only with the release signed by 3 of 5 trustees, after the scheduled time.</p></div>
+    <div class="muted mono" style="font-size:12px">Removing the pendrive locks the console again. A running examination continues.</div></aside>
+    <form id="f" autocomplete="off"><div class="lbl" style="margin-bottom:12px">Unlock</div>
+      <div class="factor ${usb ? "on" : ""}"><div class="ic">${usbIcon}</div><div><b>${usb ? "Lab key pendrive detected" : "Insert the lab key pendrive"}</b><div class="muted" style="font-size:12px">${usb ? esc(S.usb_found[0]) : "waiting…"}</div></div></div>
+      <div class="factor"><div class="ic">${keyIcon}</div><div style="flex:1"><b>Passphrase</b><input id="pw" type="password" style="margin-top:8px" ${usb ? "" : "disabled"}></div></div>
+      <button class="btn primary" style="width:100%;height:44px;justify-content:center" ${usb ? "" : "disabled"}>Unlock console</button><div id="err" class="bad" style="min-height:22px;margin-top:10px"></div></form></div>`));
+  const pw = document.getElementById("pw"); pw.value = keep; if (usb) pw.focus();
+  document.getElementById("f").onsubmit = async (e) => {
+    e.preventDefault();
+    const r = await api("/api/unlock", { passphrase: pw.value });
+    if (!r.ok) { document.getElementById("err").textContent = r.error; return; }
+    TOKEN = r.token; await refresh();
+  };
+}
+
+// ------------------------------------------------------------------ console
+function stepState(done, now) { return done ? "done" : now ? "now" : ""; }
+function renderConsole() {
+  const ex = S.exam, st = S.stations, appr = st.filter((s) => s.status === "APPROVED"), pend = st.filter((s) => s.status === "PENDING");
+  const online = appr.filter((s) => s.online).length;
+  const exState = ex ? ex.state : "NONE";
+  const toT = ex ? ex.release_epoch - S.server_time : null;
+  const steps = [
+    { n: 1, t: "Connect stations", s: `${appr.length} approved · ${online} online${pend.length ? ` · <b class="warn">${pend.length} waiting for approval</b>` : ""} · pairing ${S.pairing_open ? "open" : "closed"}`,
+      done: appr.length > 0 && !pend.length, a: `<button class="btn sm" data-a="pairing">${S.pairing_open ? "Close pairing" : "Open pairing"}</button><button class="btn sm" data-a="lockAll">Lock down all</button><button class="btn sm" data-a="unlockAll">Release lockdown</button>` },
+    { n: 2, t: "Load candidates", s: S.roster.candidates ? `${S.roster.candidates} candidates · ${S.roster.signed_in} signed in · ${S.roster.submitted} submitted` : "Roster CSV: roll, dob (name, seat, access_code optional)",
+      done: S.roster.candidates > 0, a: `<button class="btn sm" data-a="roster">${S.roster.candidates ? "Replace roster" : "Upload roster"}</button>` },
+    { n: 3, t: "Centre identity", s: S.centre ? `Centre ${esc(S.centre.code || S.centre.centre_id)} · key ${esc(S.centre.ed25519_pk.slice(0, 10))}…${S.central ? ` · server ${esc(S.central.url)}` : " · offline (no server configured)"}` : "Enrol this lab with the code issued by the examination authority",
+      done: !!S.centre, a: `<button class="btn sm" data-a="server">Ghost Paper server</button><button class="btn sm" data-a="enrol" ${S.central ? "" : "disabled"}>Enrol</button><button class="btn sm" data-a="importKey">Import key file</button>` },
+    { n: 4, t: "Encrypted question paper", s: ex ? `${esc(ex.code)} · paper ${esc(ex.paper_id)} · package ${esc(ex.package_hash.slice(0, 12))}… · opens at ${fmtT(ex.release_epoch)}` : "Download before the exam day, or import the package file",
+      done: !!ex, a: `<button class="btn sm" data-a="provision" ${S.central && S.centre ? "" : "disabled"}>Download</button><button class="btn sm" data-a="importPkg" ${S.centre ? "" : "disabled"}>Import file</button>` },
+    { n: 5, t: "Release at time T", s: !ex ? "-" : ex.released ? `<span class="ok">Paper released and verified (3-of-5 trustee token)</span>` : toT > 0 ? `Cannot open for another <b class="mono">${hms(toT)}</b>` : "Time T has passed - fetch the release",
+      done: ex && ex.released, a: `<button class="btn sm primary" data-a="releaseOnline" ${ex && !ex.released && S.central ? "" : "disabled"}>Fetch release</button><button class="btn sm" data-a="releaseSms" ${ex && !ex.released ? "" : "disabled"}>Enter SMS code</button>` },
+    { n: 6, t: "Conduct the examination", s: !ex ? "-" : exState === "RUNNING" ? `Running · ${ex.total} questions · ${hms(ex.remaining_s)} left` : exState === "PAUSED" ? `<b class="warn">Paused</b>` : exState === "ENDED" ? `Ended ${fmtT(ex.ended_at)} - export the signed responses` : "Start when candidates are seated",
+      done: exState === "ENDED", a: exState === "UNLOCKED" ? `<button class="btn sm seal" data-a="start">Start examination</button>` : ["RUNNING", "PAUSED"].includes(exState) ? `<button class="btn sm" data-a="${exState === "RUNNING" ? "pause" : "resume"}">${exState === "RUNNING" ? "Pause" : "Resume"}</button><button class="btn sm" data-a="extend">Extend time</button><button class="btn sm seal" data-a="end">End</button>` : exState === "ENDED" ? `<button class="btn sm primary" data-a="export">Export to pendrive</button>` : `<button class="btn sm" disabled>Start examination</button>` },
+  ];
+  const firstOpen = steps.find((x) => !x.done);
+  const crit = S.alerts.filter((a) => ["CRITICAL", "HIGH"].includes(a.sev)).length;
+  const seats = st.filter((s) => s.status !== "REMOVED").map((s) => {
+    if (s.status === "PENDING") return `<div class="seat pending"><div class="hd"><span class="lbl">New station</span><span class="dot ${s.online ? "on" : ""}"></span></div><div class="code">${esc(s.code)}</div><div class="muted" style="font-size:12px">${esc(s.hostname)} · ${esc(s.ip)}</div><div style="display:flex;gap:6px;margin-top:8px"><input placeholder="Seat e.g. A1" data-seat="${s.node_id}" style="height:30px"><button class="btn sm primary" data-approve="${s.node_id}">Approve</button></div></div>`;
+    const c = s.candidate, tot = ex && ex.total ? ex.total : 0, pct = c && tot ? Math.round(100 * c.answered / tot) : 0, bad = (s.findings || []).length > 0;
+    return `<div class="seat ${s.online ? "online" : "offline"} ${bad ? "alert" : ""}"><div class="hd"><span class="nm">${esc(s.seat)}</span><span title="${s.online ? "online" : "not reporting"}" class="dot ${s.online ? "on" : "off"}"></span></div>
+      <div class="muted" style="font-size:12px">${esc(s.hostname)} · ${esc(s.ip)}</div>
+      ${c ? `<div style="margin-top:8px"><b>${esc(c.name || c.roll)}</b> <span class="muted mono" style="font-size:12px">${esc(c.roll)}</span></div><div class="prog"><div style="width:${pct}%"></div></div><div class="muted" style="font-size:12px">${c.answered}${tot ? " / " + tot : ""} answered${c.submitted ? ` · <span class="ok">submitted</span>` : ""}</div>` : `<div class="muted" style="margin-top:10px">No candidate</div>`}
+      <div class="chips">${s.lockdown === "ON" ? `<span class="badge ok">locked down</span>` : s.lockdown === "PARTIAL" ? `<span class="badge warn">lockdown partial</span>` : `<span class="badge">open</span>`}${(s.findings || []).slice(0, 3).map((f) => `<span class="badge bad" title="${esc(f.detail)}">${esc(f.code.replace(/_/g, " "))}</span>`).join("")}${s.pending_commands ? `<span class="badge info">${s.pending_commands} queued</span>` : ""}</div>
+      <div style="display:flex;gap:4px;justify-content:flex-end;margin-top:8px;border-top:1px solid var(--rule);padding-top:6px"><button class="btn sm ghost" data-msg="${s.node_id}" title="Send message">✉</button>${c ? `<button class="btn sm ghost" data-move="${esc(c.roll)}" title="Let this candidate continue on another station">⇄</button>` : ""}<button class="btn sm ghost" data-remove="${s.node_id}" title="Remove station">✕</button></div></div>`;
+  }).join("");
+  const app = document.getElementById("app");
+  const scroll = window.scrollY;
+  app.replaceChildren($(`<div>
+    <div class="top"><div class="brand" style="font-size:19px"><i></i>Ghost Paper</div><span class="lbl">${esc(S.lab.name)}${S.centre ? " · centre " + esc(S.centre.code || S.centre.centre_id) : ""}</span><div class="grow"></div>
+      ${ex ? `<span class="badge ${exState === "RUNNING" ? "ok" : exState === "PAUSED" || exState === "ENDED" ? "warn" : "info"}">${esc(exState)}</span>` : ""}
+      ${ex && ex.remaining_s != null ? `<span class="countdown">${hms(ex.remaining_s)}</span>` : ""}
+      <span class="clock">${new Date(S.server_time * 1000).toLocaleTimeString()}</span><button class="btn sm" data-a="broadcast">Message all</button><button class="btn sm" data-a="lock">Lock console</button></div>
+    <div class="wrap"><div>
+      <div class="stats"><div class="stat"><span class="lbl">Stations online</span><b>${online}<small> / ${appr.length}</small></b></div>
+        <div class="stat"><span class="lbl">Signed in</span><b>${S.roster.signed_in}<small> / ${S.roster.candidates}</small></b></div>
+        <div class="stat"><span class="lbl">Submitted</span><b>${S.roster.submitted}</b></div>
+        <div class="stat"><span class="lbl">Alerts</span><b class="${crit ? "bad" : ""}">${S.alerts.length}</b><small>${crit} high or critical</small></div>
+        <div class="stat"><span class="lbl">Ledger</span><b class="mono" style="font-size:22px;margin-top:12px">#${S.ledger.seq}</b><small class="mono">${esc(S.ledger.head.slice(0, 16))}…</small></div></div>
+      <section class="panel" style="margin-bottom:20px"><div class="ph"><h3>Run the examination</h3><span class="muted" style="font-size:12px">Station API :${S.lab.port} · fingerprint <span class="mono">${esc(S.lab.fingerprint.slice(0, 16))}…</span></span></div>
+        <div class="steps">${steps.map((x) => `<div class="step ${stepState(x.done, x === firstOpen)}"><span class="n">${x.done ? "✓" : x.n}</span><div><h4>${x.t}</h4><div class="s">${x.s}</div></div><div class="a">${x.a}</div></div>`).join("")}</div></section>
+      <section class="panel"><div class="ph"><h3>Seats</h3><span class="muted" style="font-size:12px">New stations appear here with a code. Approve only if the same code is on that computer's screen.</span></div>
+        <div class="pb">${seats ? `<div class="seats">${seats}</div>` : `<div class="empty">No stations yet. Install <b>ghostpaper-lab-node</b> on each exam computer and connect it to this network - it appears here within seconds.</div>`}</div></section>
+    </div><div>
+      <section class="panel" style="margin-bottom:20px"><div class="ph"><h3>Alerts</h3>${S.alerts.length ? `<button class="btn sm ghost" data-a="clearAlerts">Clear</button>` : ""}</div><div class="alerts">${S.alerts.length ? S.alerts.map((a) => `<div class="al"><span class="badge ${["CRITICAL", "HIGH"].includes(a.sev) ? "bad" : "warn"}">${esc(a.sev)}</span><span>${esc(a.msg)}<div class="muted mono" style="font-size:11px">${esc(a.code)} · ${new Date(a.t * 1000).toLocaleTimeString()}</div></span></div>`).join("") : `<div class="empty">No alerts</div>`}</div></section>
+      <section class="panel"><div class="ph"><h3>Ledger</h3><button class="btn sm" data-a="verify">Verify chain</button></div><div class="ledger" id="ledger"><div class="muted" style="border:0">Every action and every answer is hash-chained here.</div></div></section>
+    </div></div></div>`));
+  window.scrollTo(0, scroll);
+  app.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => ACTIONS[b.dataset.a]());
+  app.querySelectorAll("[data-approve]").forEach((b) => b.onclick = () => { const seat = app.querySelector(`[data-seat="${b.dataset.approve}"]`).value; act("station/approve", { node_id: b.dataset.approve, seat }, `Station approved as ${seat.toUpperCase()}`); });
+  app.querySelectorAll("[data-remove]").forEach((b) => b.onclick = () => dialog("Remove this station?", `<p class="dim">It will be refused from now on and must pair again.</p>`, () => act("station/remove", { node_id: b.dataset.remove }), "Remove", true));
+  app.querySelectorAll("[data-msg]").forEach((b) => b.onclick = () => dialog("Message to this station", `<label><span class="dim">Shown on the candidate's screen</span><textarea name="text" rows="3" maxlength="300"></textarea></label>`, (v) => act("command", { type: "MESSAGE", node_id: b.dataset.msg, text: v.text }, "Message sent"), "Send"));
+  app.querySelectorAll("[data-move]").forEach((b) => b.onclick = () => dialog(`Move candidate ${b.dataset.move}`, `<p class="dim">Use when a computer fails. The candidate can then sign in at another station and continue from the last saved answer. Failed sign-in attempts are also reset.</p><label><span class="dim">Reason (recorded in the ledger)</span><input name="reason" placeholder="e.g. monitor failure at A3"></label>`, (v) => act("candidate/reset", { roll: b.dataset.move, release_station: true, reason: v.reason }, "Candidate released"), "Release candidate"));
+  const typing = document.activeElement && document.activeElement.matches("input[data-seat]");
+  return typing;
+}
+
+const ACTIONS = {
+  pairing: () => act("pairing", { open: !S.pairing_open }),
+  lockAll: () => dialog("Lock down all stations?", `<p class="dim">Each station allows only this master on the network, refuses pendrives, Bluetooth and phone tethering, switches radios off and boots straight into the exam screen (takes effect after the station reboots). Reversible with "Release lockdown".</p>`, () => act("command", { type: "LOCKDOWN_APPLY" }, "Lockdown queued for all stations"), "Lock down"),
+  unlockAll: () => dialog("Release lockdown on all stations?", `<p class="dim">Restores every file the lockdown changed. Do this after the examination.</p>`, () => act("command", { type: "LOCKDOWN_REVERT" }, "Release queued"), "Release", true),
+  roster: () => pickFile(".csv,text/csv", (t) => act("roster", { csv: t }, "Roster loaded")),
+  server: () => dialog("Ghost Paper server", `<label><span class="dim">Server address</span><input name="url" value="${esc(S.central ? S.central.url : "https://")}"></label><label><span class="dim">Centre operator username</span><input name="username" value="${esc(S.central ? S.central.username : "")}"></label><label><span class="dim">Password</span><input name="password" type="password"></label><p class="muted" style="font-size:12px">Stored only inside this lab's encrypted vault.</p>`, (v) => act("central", v, "Server saved"), "Save"),
+  enrol: () => dialog("Enrol this lab", `<p class="dim">A new device key is generated on this computer; only its public half is sent. Enter the one-time enrolment code from the examination authority.</p><label><span class="dim">Enrolment code</span><input name="code" placeholder="XXXX-XXXX-XXXX-XXXX"></label>`, (v) => act("centre/enroll", v, "Centre key enrolled"), "Enrol"),
+  importKey: () => pickFile(".json", (t) => act("centre/import", { keyfile: t }, "Centre key imported")),
+  provision: async () => {
+    const r = await api("/api/central/exams", {});
+    if (!r.ok) return toast(r.error, true);
+    dialog("Download encrypted paper", r.exams.length ? `<label><span class="dim">Examination</span><select name="exam_id">${r.exams.map((e) => `<option value="${e.id}">${esc(e.code)} - ${esc(e.title)} (T ${fmtT(e.release_epoch)})</option>`).join("")}</select></label><p class="muted" style="font-size:12px">The package is encrypted for this centre; it cannot be opened before T.</p>` : `<p class="dim">No examination is assigned to this centre yet.</p>`, (v) => v.exam_id && act("provision", v, "Encrypted package stored"), "Download");
+  },
+  importPkg: () => pickFile(".json", (t) => act("package/import", { file: t }, "Encrypted package stored")),
+  releaseOnline: () => act("release/online", {}, "Paper released - token verified"),
+  releaseSms: () => dialog("Enter the SMS release code", `<p class="dim">Type the code exactly as received (spaces and line breaks do not matter).</p><label><textarea name="code" rows="5" class="mono" spellcheck="false"></textarea></label>`, async (v) => { const r = await act("release/sms", v, "Paper released - token verified"); return !!(r && r.ok); }, "Verify and open"),
+  start: () => dialog("Start the examination", `<label><span class="dim">Duration (minutes)</span><input name="duration_min" type="number" value="180" min="5" max="600"></label><p class="dim">Questions appear on every signed-in station immediately. Station pairing closes.</p>`, (v) => act("exam/start", { duration_min: Number(v.duration_min) }, "Examination started"), "Start now", true),
+  pause: () => dialog("Pause all stations?", `<label><span class="dim">Reason (recorded)</span><input name="reason" placeholder="e.g. power failure"></label>`, (v) => act("exam/pause", v, "Paused"), "Pause"),
+  resume: () => act("exam/resume", {}, "Resumed"),
+  extend: () => dialog("Extend time", `<label><span class="dim">Minutes</span><input name="minutes" type="number" value="10" min="1" max="120"></label><label><span class="dim">Roll number (empty = everyone)</span><input name="roll"></label><label><span class="dim">Reason (recorded)</span><input name="reason"></label>`, (v) => act("exam/extend", { ...v, minutes: Number(v.minutes) }, "Time extended"), "Extend"),
+  end: () => dialog("End the examination?", `<p class="dim">No answers are accepted after this. Candidates who have not submitted keep what they saved.</p>`, () => act("exam/end", {}, "Examination ended"), "End examination", true),
+  export: async () => { const r = await act("export", {}); if (r && r.ok) dialog("Responses exported", `<p class="dim">Sealed so that only the Ghost Paper release service can open it, signed by this master, every answer signed by its station.</p><p class="mono" style="word-break:break-all">${esc(r.file)}<br>SHA-256 ${esc(r.sha256)}</p><p>${r.sessions} candidates</p>`, () => true, "Done"); },
+  broadcast: () => dialog("Message to all stations", `<label><textarea name="text" rows="3" maxlength="300"></textarea></label>`, (v) => act("command", { type: "MESSAGE", text: v.text }, "Message sent"), "Send"),
+  lock: async () => { await api("/api/lock", {}); TOKEN = null; await refresh(); },
+  clearAlerts: () => act("alerts/clear", {}),
+  verify: async () => {
+    const r = await api("/api/ledger");
+    const el = document.getElementById("ledger");
+    el.replaceChildren(...[$(`<div style="border:0"><b class="${r.verify.status === "VALID" ? "ok" : "bad"}">${r.verify.status === "VALID" ? `Chain intact · ${r.verify.entries} entries` : `INVALID at #${r.verify.at}: ${esc(r.verify.reason)}`}</b></div>`),
+      ...r.entries.slice(0, 80).map((e) => $(`<div><span>#${e.seq}</span><b style="font-weight:500">${esc(e.type)}</b><em class="muted" style="font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(JSON.stringify(e.data))}</em></div>`))]);
+  },
+};
+
+async function refresh() {
+  try { S = await api("/api/state"); } catch { return; }
+  if (!S.unlocked) { TOKEN = null; if (!document.getElementById("pw") || document.activeElement !== document.getElementById("pw")) renderLocked(); else { /* keep typing */ const f = document.querySelector(".factor"); if (f && S.usb_found.length === 0) renderLocked(); } return; }
+  if (document.querySelector(".scrim")) return; // do not redraw under an open dialog
+  if (document.activeElement && document.activeElement.matches("input[data-seat]")) return;
+  renderConsole();
+}
+refresh(); setInterval(refresh, 1500);
+</script>
+</body>
+</html>

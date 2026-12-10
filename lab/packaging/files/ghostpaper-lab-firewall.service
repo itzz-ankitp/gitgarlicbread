@@ -1,0 +1,14 @@
+[Unit]
+Description=Ghost Paper exam station firewall (only while the station is locked down)
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+ConditionPathExists=/etc/ghostpaper-lab/nftables.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f /etc/ghostpaper-lab/nftables.conf
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
