@@ -22,7 +22,11 @@ class FakeClock:
 def env(tmp_path, monkeypatch):
     """Isolated environment: fresh data dir, DB, keystore and in-process time beacon."""
     monkeypatch.setenv("GP_DATA_DIR", str(tmp_path / "data"))
+    pg = os.environ.get("GP_TEST_DATABASE_URL")  # optional: run the suite against a throwaway PostgreSQL database
+    if pg:
+        monkeypatch.setenv("GP_DATABASE_URL", pg)
     monkeypatch.setenv("GP_DEMO_MODE", "true")
+    monkeypatch.setenv("GP_AUDIT_AUTOCHECKPOINT_S", "0")
     from fastapi.testclient import TestClient
 
     from beacon.app import BeaconCore, create_app as beacon_app
@@ -37,7 +41,16 @@ def env(tmp_path, monkeypatch):
     core = BeaconCore(tmp_path / "beacon", clock=clock)
     bclient = BeaconClient(http=TestClient(beacon_app(core)))
     set_beacon(bclient)
+    if pg:
+        from ghostpaper import models  # noqa: F401
+        from ghostpaper.db import Base, get_engine
+
+        get_engine().dispose()
+        Base.metadata.drop_all(get_engine())
     init_db()
+    from ghostpaper import audit as _audit
+
+    _audit._witness_down_until = 0.0
     login_limiter.reset()
     token_limiter.reset()
     invalidate_corpus()
@@ -95,7 +108,8 @@ def trustee_ctx(exam_id: int, slot: int) -> dict:
         t = db.execute(select(Trustee).where(Trustee.user_id == u.id)).scalar_one()
         share = db.execute(select(TrusteeShare).where(TrusteeShare.exam_id == exam_id, TrusteeShare.trustee_id == t.id)).scalar_one()
         return {"request_id": rr.id, "request_nonce": rr.nonce, "exam_id": exam.id, "exam_code": exam.code, "epoch": exam.release_epoch,
-                "manifest_root": exam.manifest_root, "trustee_slot": slot, "sealed_share": share.sealed_share, "rs_x_pk": svc.seal_info(exam)["rs_x_pk"]}
+                "manifest_root": exam.manifest_root, "trustee_slot": slot, "sealed_share": share.sealed_share, "rs_x_pk": svc.seal_info(exam)["rs_x_pk"],
+                "time_pk": svc.seal_info(exam)["time_pk"], "trustee_pk": t.ed25519_pk}
 
 
 def submit_approval(env, exam_id, slot, decision="APPROVE", keyfile=None, issued_at=None, ctx=None):

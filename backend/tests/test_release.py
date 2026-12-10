@@ -126,12 +126,18 @@ def test_db_swapped_trustee_key_is_ignored(seeded):
 def test_malicious_share_is_isolated(seeded):
     """Trustee 2 signs validly but submits garbage instead of its share. With
     4 approvals the service finds a consistent 3-subset; with only 3 it refuses."""
-    from ghostpaper.crypto.primitives import b64d, seal, sha256_hex
-    from ghostpaper.crypto.protocol import TOKEN_LEN
+    from ghostpaper.crypto.primitives import b64d, seal, seal2, sha256_hex
+    from ghostpaper.crypto.protocol import TOKEN_LEN, reshare_context
 
-    def bad_approval(exam_id, slot):
+    def bad_approval(exam_id, slot, legacy=False):
         ctx = trustee_ctx(exam_id, slot)
-        blob = seal(b64d(ctx["rs_x_pk"]), bytes([slot]) + random_bytes(32), f"gp-reshare|exam:{exam_id}|request:{ctx['request_id']}|slot:{slot}".encode())
+        garbage = bytes([slot]) + random_bytes(32)
+        if legacy:
+            blob = seal(b64d(ctx["rs_x_pk"]), garbage, f"gp-reshare|exam:{exam_id}|request:{ctx['request_id']}|slot:{slot}".encode())
+        else:
+            context = reshare_context(exam_id=exam_id, request_id=ctx["request_id"], request_nonce=ctx["request_nonce"], epoch=ctx["epoch"],
+                                      manifest_root=ctx["manifest_root"], slot=slot, trustee_pk=ctx["trustee_pk"])
+            blob = seal2(b64d(ctx["rs_x_pk"]), b64d(ctx["time_pk"]), garbage, context)
         a = trustee_approve(seeded["keys"]["trustees"][slot], ctx, "REJECT", int(time.time()))  # template
         import json
 
@@ -144,6 +150,11 @@ def test_malicious_share_is_isolated(seeded):
         with db_session() as db:
             u = db.execute(select(User).where(User.username == f"trustee{slot}")).scalar_one()
             svc.submit_approval(db, u, ctx["request_id"], msg, b64e(sig), b64e(blob))
+
+    e0 = make_exam(seeded, code="MAL-LEG", approvals=[1, 3])
+    with pytest.raises(ServiceError) as e:
+        bad_approval(e0, 2, legacy=True)  # server-only (v1) envelope is refused outright: no fallback
+    assert e.value.code == "LEGACY_ENVELOPE"
 
     e1 = make_exam(seeded, code="MAL-3", approvals=[1, 3])
     bad_approval(e1, 2)

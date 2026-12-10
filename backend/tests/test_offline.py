@@ -184,8 +184,10 @@ def test_watchdog_events_sync_separately_and_feed_attribution(seeded):
     with db_session() as db:
         epoch = db.get(Exam, exam_id).release_epoch
     evs, prev = [], "0" * 64
+    # the red-team alert is excluded only because it sits inside a SIGNED RED_TEAM_TX on/off window (P2-8)
     for i, (etype, payload) in enumerate([("WATCHDOG_ARMED", {}), ("RF_ALERT", {"message": "Bluetooth-like hopping at 2427 MHz", "red_team_tx_active": False}),
-                                          ("RF_ALERT", {"message": "433 test", "red_team_tx_active": True})], start=1):
+                                          ("RED_TEAM_TX", {"on": True}), ("RF_ALERT", {"message": "433 test", "red_team_tx_active": True}),
+                                          ("RED_TEAM_TX", {"on": False})], start=1):
         ev = {"seq": i, "type": etype, "payload": payload, "device_time": epoch + 60 * i, "prev_hash": prev}
         ev["hash"] = hashlib.sha256(bytes.fromhex(prev) + canonical_json({k: ev[k] for k in ("seq", "type", "payload", "device_time")})).hexdigest()
         ev["signature"] = b64e(sk.sign(b"GP-WATCHDOG-EVT-v1" + bytes.fromhex(ev["hash"])))
@@ -194,9 +196,9 @@ def test_watchdog_events_sync_separately_and_feed_attribution(seeded):
     with db_session() as db:
         c, u = db.merge(c), db.merge(u)
         r = svc.sync_centre_events(db, c, u, evs, model=WatchdogEvent, domain=b"GP-WATCHDOG-EVT-v1")
-    assert r["accepted"] == 3
+    assert r["accepted"] == 5
     # a terminal-domain signature is NOT accepted on the watchdog chain
-    bad = dict(evs[0], seq=4, prev_hash=prev)
+    bad = dict(evs[0], seq=6, prev_hash=prev)
     bad["hash"] = hashlib.sha256(bytes.fromhex(prev) + canonical_json({k: bad[k] for k in ("seq", "type", "payload", "device_time")})).hexdigest()
     bad["signature"] = b64e(sk.sign(b"GP-CENTRE-EVT-v1" + bytes.fromhex(bad["hash"])))
     with db_session() as db:
@@ -218,3 +220,4 @@ def test_watchdog_events_sync_separately_and_feed_attribution(seeded):
         a = inv.run_analysis(db, invu, case, ev, exam)
         src = _json.loads(a.result_json)["sources"][0]
     assert src["centre_code"] == "C005" and src["release_context"]["watchdog_alerts"] == 1
+    assert src["release_context"]["watchdog_red_team_flags_without_signed_window"] == 0

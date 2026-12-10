@@ -11,15 +11,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-BASE = "http://127.0.0.1:5173"
-KEYS = Path(__file__).resolve().parent.parent / "data" / "demo_keys"
+# Override to run against an isolated stack (separate ports / data directory).
+BASE = os.environ.get("GP_E2E_BASE", "http://127.0.0.1:5173")
+KEYS = Path(os.environ.get("GP_E2E_KEYS", str(Path(__file__).resolve().parent.parent / "data" / "demo_keys")))
 PW = "ghostpaper-demo"
+DEVICE_PASSPHRASE = "centre device passphrase"
 
 
 def main():
@@ -77,7 +80,7 @@ def main():
         expect(pg.get_by_text("Fairness · Rasch expected score per paper")).to_be_visible()
         pg.wait_for_timeout(1200)
         pg.screenshot(path=shots / "03-exam-live.png", full_page=True)
-        sms = pg.request.get("http://127.0.0.1:5173/api/admin/sms").json()
+        sms = pg.request.get(f"{BASE}/api/admin/sms").json()
         c005 = next(s for s in sms if s["centre"] == "C005")
         assert len(c005["body"]) <= 200
         ok(f"admin dashboards load; SMS code for C005 is {len(c005['body'])} chars")
@@ -117,7 +120,21 @@ def main():
         # ---- offline centre C005 unlocks from SMS with network cut
         ctx, pg = page_for("centre-c005")
         pg.locator("input[type=file]").set_input_files(str(KEYS / "centres" / "C005.json"))
-        expect(pg.get_by_text("Centre device key loaded")).to_be_visible()
+        pw = pg.locator("input[type=password]")
+        pw.nth(0).fill(DEVICE_PASSPHRASE)
+        pw.nth(1).fill(DEVICE_PASSPHRASE)
+        pg.get_by_role("button", name="Protect key").click()
+        expect(pg.get_by_text("Centre device key loaded")).to_be_visible(timeout=15000)
+        # P1-4: inspect IndexedDB / sessionStorage directly - no raw private key may be at rest
+        stored = pg.evaluate("""async () => {
+            const db = await new Promise((res, rej) => { const r = indexedDB.open('ghostpaper-terminal', 1); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+            const all = await new Promise((res) => { const q = db.transaction('kv').objectStore('kv').getAll(); q.onsuccess = () => res(q.result); });
+            return JSON.stringify(all) + JSON.stringify(Object.assign({}, sessionStorage)) + JSON.stringify(Object.assign({}, localStorage));
+        }""")
+        c005_key = json.loads((KEYS / "centres" / "C005.json").read_text())
+        assert c005_key["x25519_sk"] not in stored and c005_key["ed25519_sk"] not in stored, "raw device key found in browser storage"
+        assert "PBKDF2-SHA256/AES-256-GCM" in stored, "wrapped device key not persisted"
+        ok("browser storage holds only the passphrase-wrapped device key (IndexedDB inspected)")
         row = pg.locator("tr", has_text="GP26-HIST")
         row.get_by_role("button", name="Provision").click()
         expect(row.get_by_text("verified")).to_be_visible(timeout=15000)

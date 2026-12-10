@@ -7,7 +7,6 @@ from sqlalchemy import func, select
 from ghostpaper.db import db_session
 from ghostpaper.models import Centre, Exam, Paper, Question, ReleaseTokenRow, SmsOutbox, Topic, User
 from ghostpaper.services import exams as svc
-from ghostpaper.services.exams import paper_composition
 
 from .conftest import make_exam
 
@@ -34,8 +33,14 @@ def test_full_scale_release(env):
         setter_of = {q.id: q.setter_id for q in db.execute(select(Question)).scalars()}
         papers = db.execute(select(Paper).where(Paper.exam_id == exam_id)).scalars().all()
         assert len(papers) == 500
+        # compositions are no longer escrowed in the DB (P0-2): read them from the investigation package
+        from ghostpaper.services.investigations import _open_investigation_payload
+
+        payload = _open_investigation_payload(db, db.get(Exam, exam_id), None)
+        comps = {x["centre_id"]: [q for q, _ in x["composition"]] for x in payload["papers"]}
+        assert len(comps) == 500 and all(p.composition_enc == "" for p in papers)
         for p in papers:
-            comp = [q for q, _ in paper_composition(p)]
+            comp = comps[p.centre_id]
             assert len(comp) == 90 and len(set(comp)) == 90
             assert set(Counter(topic_of[q] for q in comp).values()) == {9}
             assert max(Counter(setter_of[q] for q in comp).values()) <= 6

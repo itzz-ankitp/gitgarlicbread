@@ -161,6 +161,12 @@ def test_evidence_preserved_and_integrity_checked(seeded):
     inv = client_for("investigator")
     case = inv.post("/api/investigator/cases", json={"title": "test case", "exam_id": exam_id}).json()
     ev = inv.post(f"/api/investigator/cases/{case['id']}/evidence", data={"text": "1. Some leaked question that will not match anything in the bank at all\n\n2. Another made up line of text for testing", "note": "t"}).json()
+    # evidence can be preserved before release, but not analysed against a sealed exam (P0-1)
+    pre = inv.post(f"/api/investigator/evidence/{ev['id']}/analyze", json={})
+    assert pre.status_code == 403 and pre.json()["code"] == "NOT_RELEASED"
+    from .test_release import execute
+
+    execute(exam_id)
     an = inv.post(f"/api/investigator/evidence/{ev['id']}/analyze", json={}).json()
     assert an["signature_valid"] and an["report"]["classification"] == "FABRICATED_OR_UNVERIFIABLE"
     rep = inv.post(f"/api/investigator/analyses/{an['id']}/reproduce").json()
