@@ -123,8 +123,8 @@ Environment: Linux 6.8, Python 3.10 venv (`backend/.venv`), Node via `npx`, Post
 
 | # | Suite | Command | Result |
 |---|---|---|---|
-| 1–8, 14 | Backend (existing plus remediation regression tests), SQLite | `backend/scripts/test.sh -q tests` | **FINAL_SQLITE** |
-| 12 | Same suite on PostgreSQL | `GP_TEST_DATABASE_URL=postgresql+psycopg://…/gp backend/scripts/test.sh -q tests` | **FINAL_PG** |
+| 1–8, 14 | Backend (existing plus remediation regression tests), SQLite | `backend/scripts/test.sh -q tests` | **200 passed, 0 failed, 0 skipped** (9 min 40 s) |
+| 12 | Same suite on PostgreSQL | `GP_TEST_DATABASE_URL=postgresql+psycopg://…/gp backend/scripts/test.sh -q tests` | **200 passed, 0 failed, 0 skipped** (20 min 25 s) |
 | 13 | Multi-worker (3 uvicorn workers, PostgreSQL, real beacon) | `GP_DATABASE_URL=… python scripts/multiworker_check.py` | 6/6 PASS (48 concurrent logins with no 5xx; 25 simultaneous token fetches at T all returned 200; exactly one release; 30 tokens; challenge single-use across workers; audit VALID) |
 | 3 | TS↔Python conformance | `cross_vectors.py gen` → `vitest run` → `cross_vectors.py check` | 9 vitest passed, 6/6 checks PASS |
 | 10 | Frontend typecheck and unit tests | `npx tsc -b --noEmit`; `npx vitest run` | Clean; 9 passed |

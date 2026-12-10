@@ -1,6 +1,6 @@
 # Testing
 
-Everything listed here was run during development. Last full run: **116 backend tests passed**, the cross-language conformance check passed, and the browser end-to-end run passed (11 checks).
+Everything listed here was run during development. Last full run (security remediation v1): **200 backend tests passed on SQLite and on PostgreSQL**, the multi-worker PostgreSQL check passed (6/6), TypeScript unit tests 9/9, cross-language conformance 6/6, watchdog 17/17, and the isolated browser end-to-end run passed (12 checks). The remediation regression tests are `backend/tests/test_remediation_*.py`; see [the remediation report](../audit/REMEDIATION_REPORT.md) for the per-finding mapping and the attribution benchmark.
 
 ## Backend (`backend/scripts/test.sh`, ~4.5 min)
 The script runs pytest with `PYTHONPATH` unset and plugin autoload disabled, isolating it from system-wide Python packages.

@@ -49,10 +49,13 @@ Docker: `cp .env.example .env && docker compose up --build`, then seed with `doc
 
 | Suite | Count | Command |
 |---|---|---|
-| Backend: unit, integration and security | 117 | `backend/scripts/test.sh` (~4.5 min) |
-| TypeScript ↔ Python conformance | 4 + 5 checks | see [TESTING.md](docs/TESTING.md) |
-| Browser end-to-end (Playwright) | 11 checks | `backend/tests_e2e/e2e_ui.py` against a running stack |
-| Hall watchdog (simulated radio) | 14 | `cd watchdog && ../backend/.venv/bin/python -m pytest` |
+| Backend: unit, integration, security and remediation regression tests | 200 | `backend/scripts/test.sh` (~10 min, SQLite) |
+| Same suite on PostgreSQL | 200 | `GP_TEST_DATABASE_URL=postgresql+psycopg://… backend/scripts/test.sh` (throwaway DB) |
+| Multi-worker (3 uvicorn workers, PostgreSQL) | 6 checks | `backend/scripts/multiworker_check.py` (throwaway DB) |
+| TypeScript unit + ↔ Python conformance | 9 + 6 checks | see [TESTING.md](docs/TESTING.md) |
+| Browser end-to-end (Playwright) | 12 checks | `backend/tests_e2e/e2e_ui.py` against a running stack |
+| Hall watchdog (simulated radio) | 17 | `cd watchdog && ../backend/.venv/bin/python -m pytest` |
+| Attribution benchmark | report | `backend/scripts/attribution_benchmark.py 15` |
 
 ## Hall Watchdog (desktop app + SDR)
 A native desktop console that watches the exam hall for transmitting devices using the **dspR-A100 SDR** plus the laptop's Wi-Fi and Bluetooth. It includes a live red-team test transmitter on the same SDR, and its alerts go into a signed ledger that feeds leak attribution. Launch it from the **Ghost Paper Watchdog** icon on the Desktop (`watchdog/install_desktop.sh`), or with `watchdog/run.sh [--simulate]`. See [WATCHDOG.md](docs/WATCHDOG.md).
