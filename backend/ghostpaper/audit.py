@@ -271,6 +271,7 @@ def verify_chain(db: Session, beacon_pk: bytes | None = None, beacon=None, max_t
     # ---- external witness: enumerate what the beacon witnessed for this audit key
     witness_status = "OK"
     witnessed: dict[int, dict] = {}
+    witnessed_all: dict[int, list[dict]] = {}  # EVERY record per seq: a later one must never mask a conflicting earlier one
     other_ledgers: set[str] = set()
     lid = ledger_id(db)
     try:
@@ -283,6 +284,7 @@ def verify_chain(db: Session, beacon_pk: bytes | None = None, beacon=None, max_t
             if lid is None or m.group(2) != lid:
                 other_ledgers.add(m.group(2))
                 continue
+            witnessed_all.setdefault(int(m.group(3)), []).append(rec)
             witnessed[int(m.group(3))] = rec
     except BeaconUnavailable as ex:
         witness_status = "UNAVAILABLE"
@@ -306,7 +308,17 @@ def verify_chain(db: Session, beacon_pk: bytes | None = None, beacon=None, max_t
                 problems.append({"seq": None, "issue": f"another audit ledger ({ol}) was witnessed under this audit key without a prior retirement: "
                                                        "the log was replaced or rewritten from genesis"})
     if witness_status == "OK":
+        for s_, recs_s in sorted(witnessed_all.items()):
+            digests = {r["digest"] for r in recs_s}
+            if len(digests) > 1:
+                local = sha256(checkpoint_message(s_, heads[s_])).hex() if s_ in heads else None
+                problems.append({"seq": s_, "issue": f"FORK: the witness holds {len(digests)} different checkpoints for seq {s_} under this "
+                                                     f"ledger - two histories were witnessed" + ("; the local chain matches one of them"
+                                                                                                if local in digests else "; the local chain matches none")})
+                continue
         for s_, rec in sorted(witnessed.items()):
+            if len({r["digest"] for r in witnessed_all.get(s_, [rec])}) > 1:
+                continue  # already reported as FORK
             if s_ > last_seq:
                 problems.append({"seq": s_, "issue": f"TRUNCATION: the witness holds a checkpoint at seq {s_} but the local log ends at seq {last_seq}"})
                 continue

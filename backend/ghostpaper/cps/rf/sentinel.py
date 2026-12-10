@@ -112,6 +112,15 @@ class RFSentinel:
         self.floor_raise_db = 10.0
         self.lo_dither_hz = 250e3  # alternate the LO +-250 kHz per visit so the DC guard never blinds the same frequency twice
         self.visits: dict[float, int] = {}
+        # Anti-strobing: a strictly periodic sweep samples a periodic emitter at the same phase every visit, so an
+        # emitter whose period divides the revisit time can stay invisible forever (found in the twin: a 10 ms OOK
+        # key fob vs a 0.400 s revisit). Shuffle the tile order each sweep and jitter dwell timing (seeded, so runs
+        # stay reproducible).
+        import zlib as _z
+
+        self.rng = np.random.default_rng(_z.crc32(identity.device_id.encode()))
+        self.schedule_jitter_s = 0.010
+        self.order = list(range(len(self.tiles)))
         self.end_after_misses = 3
         self.merge_gap_hz = 500e3  # fragments of one emission (Wi-Fi/BLE in a real band) closer than this are one detection
         self.max_new_tracks_per_visit = 3  # excess new tracks are counted (stats.suppressed_new_tracks), not silently lost  # hysteresis: a track ends only after this many consecutive visits without it
@@ -147,8 +156,29 @@ class RFSentinel:
         return out
 
     # ------------------------------------------------------------ one dwell
+    def _shuffle(self):
+        """Shuffle the visiting order but keep tiles that use the same RX path together: on the A100 an antenna
+        switch triggers recalibration, and a fully shuffled order slowed a sweep from ~1 s to ~2.5 s."""
+        ant = getattr(self.a, "antenna_for", None)
+        groups: dict[str, list[int]] = {}
+        for k, t in enumerate(self.tiles):
+            groups.setdefault(ant(t.centre_hz) if ant and getattr(self.a, "auto_antenna", False) else "all", []).append(k)
+        keys = list(groups)
+        self.rng.shuffle(keys)
+        self.order = []
+        for g in keys:
+            idx = groups[g]
+            self.rng.shuffle(idx)
+            self.order.extend(idx)
+
     def step(self) -> dict:
-        tile = self.tiles[self.i % len(self.tiles)]
+        if self.i % len(self.tiles) == 0:
+            self._shuffle()
+        tile = self.tiles[self.order[self.i % len(self.tiles)]]
+        if self.schedule_jitter_s and hasattr(self.a, "advance") and self.connected:
+            gap = float(self.rng.uniform(0, self.schedule_jitter_s))  # twin: simulated idle gap; hardware jitters naturally
+            self.a.advance(gap)
+            self.coverage.record_gap(gap)
         try:
             if not self.connected:
                 return self._try_recover(tile)
@@ -212,6 +242,8 @@ class RFSentinel:
             if tr["misses"] < self.end_after_misses:
                 continue  # bursty emitters drop out between visits; do not churn tracks
             self.tracks.pop(key)
+            if tr.get("quiet"):
+                continue
             self._emit("RF_ACTIVITY_ENDED", {"track": tr["track_id"], "band": tile.band, "centre_hz": tr["centre_hz"],
                                              "first_seen_s": round(tr["first_t"], 4), "last_seen_s": round(tr["last_t"], 4),
                                              "observations": tr["hits"],
@@ -241,6 +273,13 @@ class RFSentinel:
                                          f"present during baseline survey (sweep {self.sweeps + 1}/{self.baseline_sweeps})"))
         an = self.anomaly.score(d)
         allow = next((a for a in self.allow if abs(d["centre_hz"] - a.freq_hz) <= a.tolerance_hz), None)
+        if allow and not baseline:
+            # Registered emitter after the survey: no per-track event (it carries no security signal and was ~2/3 of the
+            # volume on the real A100: ~35 MB/h). Counted in the signed RF_SWEEP_SUMMARY instead.
+            self.stats["registered_activity"] = self.stats.get("registered_activity", 0) + 1
+            self.tracks[key] = {"track_id": None, "first_t": t0, "last_t": t0, "hits": 1, "centre_hz": d["centre_hz"], "tile": tile.centre_hz,
+                                "bw_hz": d["occupied_bw_hz"], "quiet": True, "label": allow.label}
+            return
         ref = None
         if self.capture_iq and not allow and self.store_capture and self.captures < self.max_captures:
             hdr = {"format": "ci16_le (12-bit codes)", "sample_rate": specs.LAB["sample_rate"], "centre_hz": tile.centre_hz,

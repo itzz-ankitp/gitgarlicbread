@@ -55,6 +55,9 @@ def env(tmp_path, monkeypatch):
     login_limiter.reset()
     token_limiter.reset()
     invalidate_corpus()
+    from ghostpaper.cps import middleware as _cps_mw
+
+    _cps_mw._reject_audit.clear()  # per-process throttle state must not leak between tests
     yield {"tmp": tmp_path, "beacon": bclient, "core": core, "clock": clock}
     set_beacon(None)
     config.reset_settings(None)

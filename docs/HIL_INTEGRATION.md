@@ -43,7 +43,19 @@ PHYSICAL mode through the API with 0 overflows and 0 faults.
    registered as `SITE-BASELINE` (55 on this bench) and listed on the RF page. Only later emitters
    alert, and RF alerts are de-duplicated per band per minute.
    **Limitation:** a transmitter that is already on during the survey is baselined too.
-5. **Operating conclusion.** In this RF-busy location, 2.4 GHz and LTE-uplink activity is
+5. **Stop race (fixed).** Cancelling the sentinel coroutine cannot stop the worker thread inside `readStream`.
+   `stop()` now waits for the in-flight dwell (bounded at 10 s) before closing the radio. Verified with 5/5
+   physical start/stop cycles via the API: each stop took 0.1–0.3 s and left a signed CONNECTED/STOPPED pair.
+6. **Anti-strobing costs sweep rate.** Tile order is shuffled each sweep so periodic emitters cannot stay
+   phase-locked to the gaps. Shuffling freely across RX paths made every retune switch antenna (LimeSuite
+   recalibrates), giving about 2.5 s per sweep. Shuffling within each antenna group gives **1.58 s per sweep**
+   measured, against about 1.0 s for a fixed order.
+7. **Data volume.** Steady state on this bench is about **333 events/min (~20 MB/h)**, with about 3 alerts
+   per minute. Before registered emitters were made quiet it was about 550/min and 35 MB/h. Per-track events
+   are no longer emitted for registered emitters after the survey; the signed sweep summary counts them.
+8. **One process owns the radio.** A second opener gets libusb EBUSY (errno 16), which the adapter now
+   reports as a clear "in use by another process" error. Stop the API sentinel before running the hardware tests.
+9. **Operating conclusion.** In this RF-busy location, 2.4 GHz and LTE-uplink activity is
    near-continuous. The sentinel is most informative on quiet bands, or in an exam window where the
    hall is expected to be RF-silent.
 

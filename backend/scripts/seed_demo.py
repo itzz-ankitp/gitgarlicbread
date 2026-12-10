@@ -53,7 +53,7 @@ def main():
             print(f"warning: could not retire the previous audit ledger: {ex}")
 
         Base.metadata.drop_all(get_engine())
-        for d in ["evidence", "demo_keys"]:
+        for d in ["evidence", "demo_keys", "cps_evidence", "cps_edge"]:  # cps_keys (sensor identities) are kept
             shutil.rmtree(s.data_dir / d, ignore_errors=True)
         s.__post_init__()
     init_db()

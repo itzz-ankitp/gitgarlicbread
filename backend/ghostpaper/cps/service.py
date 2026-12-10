@@ -19,6 +19,7 @@ from ..models import CpsDevice
 from . import bus
 from .adapters import AdapterError
 from .devices import DeviceIdentity
+from .schema import GENESIS
 from .evidence import store_evidence
 from .middleware import enrol_device, ingest
 from .rf.sentinel import AllowEntry, RFSentinel
@@ -52,6 +53,8 @@ def load_or_enrol(device_id: str, dtype: str, mode: str, actor_label: str, locat
         d = db.execute(select(CpsDevice).where(CpsDevice.device_id == device_id)).scalar_one_or_none()
         if d is None:
             # Co-located sensor: the key is created on this host; enrolment is recorded in the audit log.
+            # A new enrolment starts a new event chain (e.g. after a demo database reset).
+            ident.seq, ident.prev = 0, GENESIS
             enrol_device(db, device_id=device_id, device_type=dtype, source_mode=mode, ed25519_pk=ident.public_b64, require_proof=False,
                          location=location, meta={"auto_enrolled_by": actor_label})
         else:
@@ -74,6 +77,7 @@ class SentinelService:
         self.last_frame_pub = 0.0
         self.frames = 0
         self.started_at: float | None = None
+        self._inflight: asyncio.Future | None = None  # the dwell currently executing in a worker thread
 
     def status(self) -> dict:
         s = self.s
@@ -105,7 +109,10 @@ class SentinelService:
             dev_id = f"a100-{(info.get('serial') or 'unknown')[-8:]}"
             ident = await asyncio.to_thread(load_or_enrol, dev_id, "SDR", "PHYSICAL", actor, "lab bench")
         else:
-            adapter = SimulatedSDR(seed=int(time.time()) % 100000, emitters=list(HALL_ENV) + list(self.injected.values()))
+            # injected emitters persist across restarts; they are active from the new twin's t=0 (their old start_s
+            # belonged to the previous run's simulated clock and would delay them).
+            adapter = SimulatedSDR(seed=int(time.time()) % 100000,
+                                   emitters=list(HALL_ENV) + [Emitter(**{**e.__dict__, "start_s": 0.0}) for e in self.injected.values()])
             ident = await asyncio.to_thread(load_or_enrol, "a100-twin-01", "SDR", "SIMULATED", actor, "digital twin")
         plan = SweepPlan(retune_s=0.03) if mode == "physical" else SweepPlan()  # 30 ms measured on the A100 (stream flush + PLL)
         s = RFSentinel(adapter, ident, plan, allowlist=list(HALL_ALLOW) if mode != "physical" else [],
@@ -124,7 +131,10 @@ class SentinelService:
         s = self.s
         try:
             while True:
-                frame = await asyncio.to_thread(s.step)
+                # Keep a handle on the worker thread's dwell: cancelling this coroutine cannot stop the thread,
+                # so stop() must wait for it before closing the radio (found on the real A100).
+                self._inflight = asyncio.ensure_future(asyncio.to_thread(s.step))
+                frame = await asyncio.shield(self._inflight)
                 evs = s.drain()
                 if evs:
                     async with write_lock:
@@ -152,6 +162,12 @@ class SentinelService:
                 await self.task
             except (asyncio.CancelledError, Exception):
                 pass
+        if self._inflight is not None and not self._inflight.done():
+            try:
+                await asyncio.wait_for(asyncio.shield(self._inflight), timeout=10)
+            except (asyncio.TimeoutError, Exception):
+                pass  # a stalled read is reported by the adapter's own deadline; close regardless
+        self._inflight = None
         if self.s:
             await asyncio.to_thread(self.s.stop)
             evs = self.s.drain()

@@ -1,6 +1,6 @@
 {
   "seed": 7,
-  "generated_at": 1796927158.9043121,
+  "generated_at": 1796932751.457767,
   "results": [
     {
       "id": "RT-01",
@@ -14,12 +14,12 @@
       "expect_prevent": false,
       "recovery": "Escalate to invigilator; physical search",
       "negative_control": false,
-      "run_id": "RUN-RT-01-0df05f90",
+      "run_id": "RUN-RT-01-de82199f",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
         "detected": true,
-        "detection_latency_s": 0.15,
+        "detection_latency_s": 0.397,
         "prevented": false,
         "detected_after_the_fact": true,
         "evidence_preserved": true,
@@ -32,9 +32,9 @@
             "title": "Unexpected RF activity at 866.499 MHz (SRD-865)"
           }
         ],
-        "events_sent": 23,
+        "events_sent": 2,
         "event_statuses": {
-          "ACCEPTED": 23
+          "ACCEPTED": 2
         },
         "evidence_objects": 1,
         "prevented_by": [],
@@ -43,38 +43,39 @@
       "investigation": null,
       "rf": {
         "coverage": {
-          "elapsed_s": 0.78,
+          "elapsed_s": 0.935,
           "tiles": 8,
           "planned_revisit_s": 0.2,
           "planned_duty_per_tile": 0.025,
           "bands": {
             "ISM-433": {
               "tiles": 1,
-              "observed_fraction": 0.0256
+              "observed_fraction": 0.0214
             },
             "SRD-865": {
               "tiles": 1,
-              "observed_fraction": 0.0256
+              "observed_fraction": 0.0214
             },
             "ISM-2G4": {
               "tiles": 6,
-              "observed_fraction": 0.0256
+              "observed_fraction": 0.0214
             }
           },
-          "gap_s": 0.64,
-          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval."
+          "gap_s": 0.8,
+          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval. Tile order is shuffled each sweep and dwell timing is jittered so periodic emitters cannot stay phase-locked to the gaps (anti-strobing); short or rare emissions can still be missed."
         },
         "missed": [],
         "stats": {
           "dwells": 32,
-          "detections": 13,
+          "detections": 1,
           "faults": 0,
           "overflows": 0,
-          "disconnects": 0
+          "disconnects": 0,
+          "registered_activity": 2
         }
       },
       "notes": [
-        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.0256}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.0256}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.0256}}"
+        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.0214}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.0214}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.0214}}"
       ],
       "outcome": "AS_EXPECTED",
       "source_mode": "SIMULATED"
@@ -91,7 +92,7 @@
       "expect_prevent": false,
       "recovery": "Inspect both packets; quarantine",
       "negative_control": false,
-      "run_id": "RUN-RT-02-a7211dc7",
+      "run_id": "RUN-RT-02-17221523",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -106,7 +107,7 @@
             "rule": "RFID_CLONE_SUSPECTED",
             "control": "DETECTED",
             "severity": "HIGH",
-            "title": "Tag E2FC02E8398B\u2026 reports an unexpected TID"
+            "title": "Tag E2FF6DC8EA63\u2026 reports an unexpected TID"
           },
           {
             "rule": "RFID_DUPLICATE_EPC",
@@ -141,7 +142,7 @@
       "expect_prevent": false,
       "recovery": "Activate contingency paper set",
       "negative_control": false,
-      "run_id": "RUN-RT-03-d8557737",
+      "run_id": "RUN-RT-03-2adf18ae",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -156,7 +157,7 @@
             "rule": "PACKET_TAMPERED",
             "control": "DETECTED",
             "severity": "CRITICAL",
-            "title": "Tamper loop broken on packet E2D170FE6B8B\u2026"
+            "title": "Tamper loop broken on packet E2EC60C1FD52\u2026"
           }
         ],
         "events_sent": 10,
@@ -185,7 +186,7 @@
       "expect_prevent": false,
       "recovery": "Contents treated as exposed; contingency",
       "negative_control": false,
-      "run_id": "RUN-RT-04-3f989c40",
+      "run_id": "RUN-RT-04-a10d4ba0",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -200,19 +201,19 @@
             "rule": "UNAUTHORIZED_UNLOCK_ATTEMPT",
             "control": "PREVENTED",
             "severity": "HIGH",
-            "title": "Unlock refused on SHP-989c40: NO_AUTHORIZATION"
+            "title": "Unlock refused on SHP-0d4ba0: NO_AUTHORIZATION"
           },
           {
             "rule": "UNAUTHORIZED_UNLOCK_ATTEMPT",
             "control": "PREVENTED",
             "severity": "HIGH",
-            "title": "Unlock refused on SHP-989c40: BAD_SIGNATURE"
+            "title": "Unlock refused on SHP-0d4ba0: BAD_SIGNATURE"
           },
           {
             "rule": "UNAUTHORIZED_OPENING",
             "control": "DETECTED",
             "severity": "CRITICAL",
-            "title": "Trunk SHP-989c40 opened without authorisation"
+            "title": "Trunk SHP-0d4ba0 opened without authorisation"
           }
         ],
         "events_sent": 15,
@@ -244,7 +245,7 @@
       "expect_prevent": false,
       "recovery": "Contact escort; verify at next checkpoint",
       "negative_control": false,
-      "run_id": "RUN-RT-05-05a64ca8",
+      "run_id": "RUN-RT-05-618c7d4a",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -259,7 +260,7 @@
             "rule": "ROUTE_DEVIATION",
             "control": "DETECTED",
             "severity": "HIGH",
-            "title": "Shipment SHP-a64ca8 is 1.8 km off its approved route"
+            "title": "Shipment SHP-8c7d4a is 1.8 km off its approved route"
           }
         ],
         "events_sent": 19,
@@ -288,7 +289,7 @@
       "expect_prevent": true,
       "recovery": "None needed; investigate source",
       "negative_control": false,
-      "run_id": "RUN-RT-06-bc78e2a6",
+      "run_id": "RUN-RT-06-e1c46cab",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -303,13 +304,7 @@
             "rule": "FORGED_DEVICE_EVENT",
             "control": "PREVENTED",
             "severity": "HIGH",
-            "title": "Device event with an invalid signature was rejected (lock-78e2a6)"
-          },
-          {
-            "rule": "FORGED_DEVICE_EVENT",
-            "control": "PREVENTED",
-            "severity": "HIGH",
-            "title": "Device event with an invalid signature was rejected (lock-78e2a6)"
+            "title": "Device event with an invalid signature was rejected (lock-c46cab)"
           }
         ],
         "events_sent": 6,
@@ -339,7 +334,7 @@
       "expect_prevent": true,
       "recovery": "None needed",
       "negative_control": false,
-      "run_id": "RUN-RT-07-1685cc1f",
+      "run_id": "RUN-RT-07-f4c2c54e",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -354,7 +349,7 @@
             "rule": "REPLAY_ATTEMPT",
             "control": "PREVENTED",
             "severity": "HIGH",
-            "title": "Replayed device event was rejected (lock-85cc1f)"
+            "title": "Replayed device event was rejected (lock-c2c54e)"
           }
         ],
         "events_sent": 16,
@@ -384,7 +379,7 @@
       "expect_prevent": false,
       "recovery": "Automatic resynchronisation",
       "negative_control": false,
-      "run_id": "RUN-RT-08-de6e70c7",
+      "run_id": "RUN-RT-08-9524a195",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -399,13 +394,13 @@
             "rule": "CONNECTIVITY_LOSS",
             "control": "DETECTED",
             "severity": "LOW",
-            "title": "Link from edge-trunk-modem-6e70c7 was down 240s via SIM_5G_UE"
+            "title": "Link from edge-trunk-modem-24a195 was down 240s via SIM_5G_UE"
           }
         ],
-        "events_sent": 14,
+        "events_sent": 23,
         "event_statuses": {
-          "ACCEPTED": 12,
-          "ACCEPTED_FLAGGED": 2
+          "ACCEPTED": 17,
+          "ACCEPTED_FLAGGED": 6
         },
         "evidence_objects": 0,
         "prevented_by": [],
@@ -429,7 +424,7 @@
       "expect_prevent": false,
       "recovery": "Contents treated as exposed",
       "negative_control": false,
-      "run_id": "RUN-RT-09-6ad6ac1a",
+      "run_id": "RUN-RT-09-a2821506",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -444,19 +439,19 @@
             "rule": "UNAUTHORIZED_OPENING",
             "control": "DETECTED",
             "severity": "CRITICAL",
-            "title": "Trunk SHP-d6ac1a opened without authorisation"
+            "title": "Trunk SHP-821506 opened without authorisation"
           },
           {
             "rule": "CONNECTIVITY_LOSS",
             "control": "DETECTED",
             "severity": "MEDIUM",
-            "title": "Link from edge-trunk-modem-d6ac1a was down 420s via SIM_5G_UE"
+            "title": "Link from edge-trunk-modem-821506 was down 420s via SIM_5G_UE"
           }
         ],
-        "events_sent": 12,
+        "events_sent": 22,
         "event_statuses": {
-          "ACCEPTED": 6,
-          "ACCEPTED_FLAGGED": 6
+          "ACCEPTED": 11,
+          "ACCEPTED_FLAGGED": 11
         },
         "evidence_objects": 0,
         "prevented_by": [],
@@ -480,7 +475,7 @@
       "expect_prevent": false,
       "recovery": "Replace booklet from reserve",
       "negative_control": false,
-      "run_id": "RUN-RT-10-62a451f1",
+      "run_id": "RUN-RT-10-83b9a1c1",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -524,7 +519,7 @@
       "expect_prevent": false,
       "recovery": "Investigate custody at the identified centre",
       "negative_control": false,
-      "run_id": "RUN-RT-11-3391d1d0",
+      "run_id": "RUN-RT-11-3fddf729",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -551,7 +546,7 @@
           "manifest_reference": "lab-manifest",
           "page_number": 3,
           "paper_id": "P-C-LAB",
-          "serial": "GPS-4EC32-ABC4E-E9C69-D5878"
+          "serial": "GPS-59310-9B8CF-28345-04996"
         },
         "interpretation": "The page matches its registered origin. This links the page to where it was issued; it does not identify who disclosed it (serials can be photographed or copied)."
       },
@@ -572,7 +567,7 @@
       "expect_prevent": false,
       "recovery": "Content attribution after release",
       "negative_control": false,
-      "run_id": "RUN-RT-12-992e555c",
+      "run_id": "RUN-RT-12-8807f2e0",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -612,7 +607,7 @@
       "expect_prevent": false,
       "recovery": "Publish rebuttal",
       "negative_control": false,
-      "run_id": "RUN-RT-13-093a9d43",
+      "run_id": "RUN-RT-13-403bb1ac",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -665,7 +660,7 @@
       "expect_prevent": true,
       "recovery": "Review the insider's access",
       "negative_control": false,
-      "run_id": "RUN-RT-14-449d005f",
+      "run_id": "RUN-RT-14-0a772751",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -709,7 +704,7 @@
       "expect_prevent": true,
       "recovery": "Re-enrol replacement device",
       "negative_control": false,
-      "run_id": "RUN-RT-15-efb3bf17",
+      "run_id": "RUN-RT-15-59a23b3f",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -724,7 +719,7 @@
             "rule": "REVOKED_DEVICE_ACTIVE",
             "control": "PREVENTED",
             "severity": "HIGH",
-            "title": "Revoked device credential is still being used (lock-b3bf17)"
+            "title": "Revoked device credential is still being used (lock-a23b3f)"
           }
         ],
         "events_sent": 5,
@@ -754,7 +749,7 @@
       "expect_prevent": false,
       "recovery": "Escort confirmation",
       "negative_control": false,
-      "run_id": "RUN-RT-16-7df40404",
+      "run_id": "RUN-RT-16-c0d817f5",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -769,19 +764,19 @@
             "rule": "GNSS_UNAVAILABLE",
             "control": "DETECTED",
             "severity": "MEDIUM",
-            "title": "Shipment SHP-f40404: no GNSS fix"
+            "title": "Shipment SHP-d817f5: no GNSS fix"
           },
           {
             "rule": "ROUTE_DEVIATION",
             "control": "DETECTED",
             "severity": "HIGH",
-            "title": "Shipment SHP-f40404 is 29.3 km off its approved route"
+            "title": "Shipment SHP-d817f5 is 29.3 km off its approved route"
           },
           {
             "rule": "LOCATION_INCONSISTENT",
             "control": "DETECTED",
             "severity": "HIGH",
-            "title": "Shipment SHP-f40404: implausible position jump (815 km/h)"
+            "title": "Shipment SHP-d817f5: implausible position jump (815 km/h)"
           }
         ],
         "events_sent": 12,
@@ -810,12 +805,12 @@
       "expect_prevent": false,
       "recovery": "Automatic recovery",
       "negative_control": false,
-      "run_id": "RUN-RT-17-220e8c6a",
+      "run_id": "RUN-RT-17-a8bc5991",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
         "detected": true,
-        "detection_latency_s": 0.02,
+        "detection_latency_s": 0.012,
         "prevented": false,
         "detected_after_the_fact": true,
         "evidence_preserved": true,
@@ -825,12 +820,12 @@
             "rule": "SENSOR_OFFLINE",
             "control": "DETECTED",
             "severity": "MEDIUM",
-            "title": "RF sensor rf-sentinel-0e8c6a disconnected"
+            "title": "RF sensor rf-sentinel-bc5991 disconnected"
           }
         ],
-        "events_sent": 22,
+        "events_sent": 3,
         "event_statuses": {
-          "ACCEPTED": 22
+          "ACCEPTED": 3
         },
         "evidence_objects": 0,
         "prevented_by": [],
@@ -839,38 +834,39 @@
       "investigation": null,
       "rf": {
         "coverage": {
-          "elapsed_s": 1.745,
+          "elapsed_s": 1.884,
           "tiles": 8,
           "planned_revisit_s": 0.2,
           "planned_duty_per_tile": 0.025,
           "bands": {
             "ISM-433": {
               "tiles": 1,
-              "observed_fraction": 0.0115
+              "observed_fraction": 0.008
             },
             "SRD-865": {
               "tiles": 1,
-              "observed_fraction": 0.0115
+              "observed_fraction": 0.008
             },
             "ISM-2G4": {
               "tiles": 6,
-              "observed_fraction": 0.01
+              "observed_fraction": 0.0102
             }
           },
-          "gap_s": 1.6,
-          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval."
+          "gap_s": 1.741,
+          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval. Tile order is shuffled each sweep and dwell timing is jittered so periodic emitters cannot stay phase-locked to the gaps (anti-strobing); short or rare emissions can still be missed."
         },
         "missed": [],
         "stats": {
           "dwells": 29,
-          "detections": 11,
+          "detections": 0,
           "faults": 0,
           "overflows": 0,
-          "disconnects": 1
+          "disconnects": 1,
+          "registered_activity": 2
         }
       },
       "notes": [
-        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.0115}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.0115}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.01}}"
+        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.008}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.008}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.0102}}"
       ],
       "outcome": "AS_EXPECTED",
       "source_mode": "SIMULATED"
@@ -887,7 +883,7 @@
       "expect_prevent": false,
       "recovery": "Dedicated fixed-frequency monitor for critical bands",
       "negative_control": false,
-      "run_id": "RUN-RT-18-d5142d9e",
+      "run_id": "RUN-RT-18-06c08e2b",
       "seed": 7,
       "actual": {
         "attack_attempted": true,
@@ -898,9 +894,9 @@
         "evidence_preserved": true,
         "false_positive": false,
         "alerts": [],
-        "events_sent": 34,
+        "events_sent": 1,
         "event_statuses": {
-          "ACCEPTED": 34
+          "ACCEPTED": 1
         },
         "evidence_objects": 0,
         "prevented_by": [],
@@ -909,26 +905,26 @@
       "investigation": null,
       "rf": {
         "coverage": {
-          "elapsed_s": 1.18,
+          "elapsed_s": 1.369,
           "tiles": 8,
           "planned_revisit_s": 0.2,
           "planned_duty_per_tile": 0.025,
           "bands": {
             "ISM-433": {
               "tiles": 1,
-              "observed_fraction": 0.0254
+              "observed_fraction": 0.0219
             },
             "SRD-865": {
               "tiles": 1,
-              "observed_fraction": 0.0254
+              "observed_fraction": 0.0219
             },
             "ISM-2G4": {
               "tiles": 6,
-              "observed_fraction": 0.0254
+              "observed_fraction": 0.0219
             }
           },
-          "gap_s": 0.96,
-          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval."
+          "gap_s": 1.154,
+          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval. Tile order is shuffled each sweep and dwell timing is jittered so periodic emitters cannot stay phase-locked to the gaps (anti-strobing); short or rare emissions can still be missed."
         },
         "missed": [
           {
@@ -946,14 +942,15 @@
         ],
         "stats": {
           "dwells": 48,
-          "detections": 18,
+          "detections": 0,
           "faults": 0,
           "overflows": 0,
-          "disconnects": 0
+          "disconnects": 0,
+          "registered_activity": 2
         }
       },
       "notes": [
-        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.0254}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.0254}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.0254}}",
+        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.0219}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.0219}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.0219}}",
         "2 burst(s) of the hostile emitter fell entirely into unobserved time (ground truth, simulation only)"
       ],
       "outcome": "LIMITATION_DEMONSTRATED",
@@ -971,7 +968,7 @@
       "expect_prevent": false,
       "recovery": "-",
       "negative_control": true,
-      "run_id": "RUN-NC-01-aaace5a0",
+      "run_id": "RUN-NC-01-c7bce017",
       "seed": 7,
       "actual": {
         "attack_attempted": false,
@@ -1008,7 +1005,7 @@
       "expect_prevent": false,
       "recovery": "-",
       "negative_control": true,
-      "run_id": "RUN-NC-02-a842bd57",
+      "run_id": "RUN-NC-02-6149117f",
       "seed": 7,
       "actual": {
         "attack_attempted": false,
@@ -1019,9 +1016,9 @@
         "evidence_preserved": true,
         "false_positive": false,
         "alerts": [],
-        "events_sent": 17,
+        "events_sent": 1,
         "event_statuses": {
-          "ACCEPTED": 17
+          "ACCEPTED": 1
         },
         "evidence_objects": 0,
         "prevented_by": [],
@@ -1030,38 +1027,39 @@
       "investigation": null,
       "rf": {
         "coverage": {
-          "elapsed_s": 0.58,
+          "elapsed_s": 0.698,
           "tiles": 8,
           "planned_revisit_s": 0.2,
           "planned_duty_per_tile": 0.025,
           "bands": {
             "ISM-433": {
               "tiles": 1,
-              "observed_fraction": 0.0259
+              "observed_fraction": 0.0215
             },
             "SRD-865": {
               "tiles": 1,
-              "observed_fraction": 0.0259
+              "observed_fraction": 0.0215
             },
             "ISM-2G4": {
               "tiles": 6,
-              "observed_fraction": 0.0259
+              "observed_fraction": 0.0215
             }
           },
-          "gap_s": 0.48,
-          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval."
+          "gap_s": 0.598,
+          "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval. Tile order is shuffled each sweep and dwell timing is jittered so periodic emitters cannot stay phase-locked to the gaps (anti-strobing); short or rare emissions can still be missed."
         },
         "missed": [],
         "stats": {
           "dwells": 24,
-          "detections": 10,
+          "detections": 0,
           "faults": 0,
           "overflows": 0,
-          "disconnects": 0
+          "disconnects": 0,
+          "registered_activity": 3
         }
       },
       "notes": [
-        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.0259}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.0259}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.0259}}"
+        "coverage: {\"ISM-433\": {\"tiles\": 1, \"observed_fraction\": 0.0215}, \"SRD-865\": {\"tiles\": 1, \"observed_fraction\": 0.0215}, \"ISM-2G4\": {\"tiles\": 6, \"observed_fraction\": 0.0215}}"
       ],
       "outcome": "AS_EXPECTED",
       "source_mode": "SIMULATED"
@@ -1078,7 +1076,7 @@
       "expect_prevent": false,
       "recovery": "-",
       "negative_control": true,
-      "run_id": "RUN-NC-03-5c6a7da4",
+      "run_id": "RUN-NC-03-c6262bcc",
       "seed": 7,
       "actual": {
         "attack_attempted": false,
@@ -1124,7 +1122,7 @@
     "evidence_preserved": 21,
     "negative_controls": 3,
     "false_positives": [],
-    "median_detection_latency_s": 0.15,
+    "median_detection_latency_s": 0.397,
     "deviations": []
   }
 }

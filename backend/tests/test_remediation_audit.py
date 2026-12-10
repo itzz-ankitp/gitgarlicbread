@@ -185,3 +185,19 @@ def test_beacon_timestamp_requires_token_when_configured(tmp_path):
     assert c.post("/v1/timestamp", json=d, headers={"Authorization": "Bearer wrong"}).status_code == 401
     assert c.post("/v1/timestamp", json=d, headers={"Authorization": "Bearer s3cret-token"}).status_code == 200
     assert c.get("/v1/witness", params={"label_prefix": "x"}).status_code == 400  # prefix too short
+
+
+def test_conflicting_witnessed_checkpoints_for_one_seq_are_a_fork(seeded):
+    """Regression (found on the live demo ledger): two different histories witnessed under the same ledger id.
+    A later honest record for the same seq must not mask an earlier conflicting one (dict-overwrite bug)."""
+    from ghostpaper.crypto.primitives import sha256
+
+    client_for("admin")
+    with db_session() as db:
+        lid, n = audit.ledger_id(db), db.execute(select(AuditEvent.seq).order_by(AuditEvent.seq.desc()).limit(1)).scalar_one()
+    forged = sha256(checkpoint_message(n + 1, "ab" * 32)).hex()
+    seeded["beacon"].timestamp(forged, label=f"audit:{audit.audit_key_fp()}:{lid}:{n + 1}")  # witnessed FIRST
+    client_for("reviewer1")  # the honest seq n+1 is written and witnessed afterwards
+    r = verify()
+    assert r["status"] == "INVALID", r
+    assert any("FORK" in p["issue"] and p["seq"] == n + 1 for p in r["problems"])
