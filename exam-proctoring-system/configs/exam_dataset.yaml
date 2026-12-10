@@ -1,0 +1,12 @@
+# Update these paths and class names to match your labeled dataset.
+path: /absolute/path/to/exam-dataset
+train: images/train
+val: images/val
+
+names:
+  0: person
+  1: mobile_phone
+  2: book
+  3: paper
+  4: laptop
+  5: unauthorized_object
