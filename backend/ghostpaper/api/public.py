@@ -96,7 +96,8 @@ def verify(user: User = Depends(AUDITORS), db: Session = Depends(get_db)):
     except Exception:
         bpk = None
     r = audit.verify_chain(db, bpk)
-    audit.record(db, "AUDIT_VERIFIED", actor=user, outcome="SUCCESS" if r["valid"] else "FAILURE", details={"events": r["events"], "problems": len(r["problems"])})
+    audit.record(db, "AUDIT_VERIFIED", actor=user, outcome="SUCCESS" if r["valid"] else "FAILURE",
+                 details={"status": r["status"], "events": r["events"], "problems": len(r["problems"]), "incomplete": len(r["incomplete"])})
     db.commit()
     return r
 
@@ -105,4 +106,7 @@ def verify(user: User = Depends(AUDITORS), db: Session = Depends(get_db)):
 def checkpoint(user: User = Depends(require("ADMIN")), db: Session = Depends(get_db)):
     cp = audit.checkpoint(db)
     db.commit()
+    if cp is None:
+        raise HTTPException(409, "audit log is empty")
+    db.refresh(cp)  # receipt is written by the post-commit witness step
     return {"seq": cp.seq, "head": cp.head_hash, "beacon_timestamp": json.loads(cp.beacon_receipt) if cp.beacon_receipt else None}

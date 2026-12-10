@@ -8,6 +8,7 @@ import secrets
 import struct
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import audit
@@ -20,29 +21,36 @@ from ..crypto.primitives import (
     b64e,
     canonical_json,
     ed25519_verify,
-    open_sealed,
     random_bytes,
     seal,
     sha256,
     sha256_hex,
     x25519_public,
 )
+from ..crypto.primitives import open_sealed2
 from ..crypto.protocol import (
+    PROTOCOL_VERSION,
     TOKEN_LEN,
+    TOKEN_MAX,
     Package,
+    build_investigation_package,
     build_package,
+    investigation_key_for,
     issue_token,
     manifest_leaf,
     manifest_signing_bytes,
     release_key_for,
+    reshare_context,
 )
 from ..crypto.shamir import THRESHOLD, combine_shares, split_secret
 from ..generation import GenConfig, GenerationError, Item, generate_exam
-from ..keystore import get_keystore
+from ..keystore import InvestigationKeyUnavailable, get_investigation_office, get_keystore
 from ..models import (
     Centre,
     CentreEvent,
+    DeviceSyncConflict,
     Exam,
+    InvestigationPackage,
     PackageRow,
     Paper,
     Question,
@@ -61,8 +69,10 @@ from ..vault import open_json, seal_json
 from .bank import body_of, get_version
 
 EPOCH_GRANULARITY = 60
-APPROVAL_DOMAIN = "GP-APPROVAL-v1"
+APPROVAL_DOMAIN = "GP-APPROVAL-v2"
+SHARE_ENVELOPE = "GP-SEAL2-v1"
 APPROVAL_CLOCK_SKEW = 300
+INVPKG_DOMAIN = b"GP-INVPKG-v1"
 
 
 class ServiceError(Exception):
@@ -75,12 +85,16 @@ def share_label(exam_id: int, slot: int) -> bytes:
     return f"gp-share|exam:{exam_id}|slot:{slot}".encode()
 
 
-def reshare_label(exam_id: int, request_id: int, slot: int) -> bytes:
-    return f"gp-reshare|exam:{exam_id}|request:{request_id}|slot:{slot}".encode()
+def invkey_label(exam_id: int) -> bytes:
+    return f"gp-invkey|exam:{exam_id}".encode()
 
 
 def master_commit(exam_id: int, master: bytes) -> str:
     return sha256_hex(b"gp/master-commit/v1", struct.pack(">I", exam_id), master)
+
+
+def is_v2(exam: Exam) -> bool:
+    return (exam.protocol_version or 0) >= PROTOCOL_VERSION
 
 
 # ======================================================================= create
@@ -127,6 +141,21 @@ def generate_papers(db: Session, actor: User, exam: Exam) -> dict:
         raise ServiceError(422, f"generation failed: {ex}")
     vers = {it.qid: it.version for it in items}
     codes = {c.id: c.code for c in centres}
+    # P2-4: uncertainty-aware fairness evidence (the nominal 0.5 hard constraint is unchanged)
+    from ..generation import effective_se, uncertainty_analysis
+
+    qmeta = {q.id: (q.calibration_status or "UNCALIBRATED", q.difficulty_se) for q in qs}
+    se_vec, imp_vec, st_vec = [], [], []
+    for qid in bank.qids:
+        st_, se_ = qmeta[int(qid)]
+        v, imputed = effective_se(st_, se_)
+        se_vec.append(v)
+        imp_vec.append(imputed)
+        st_vec.append(st_ if not (st_ == "CALIBRATED" and imputed) else "UNCALIBRATED")
+    import numpy as _np
+
+    report["uncertainty"] = uncertainty_analysis(bank, [gp.items for gp in papers], _np.array(se_vec), st_vec, _np.array(imp_vec),
+                                                 n_draws=200, seed=seed % (2**32))
     for gp in papers:
         comp = [(int(bank.qids[i]), vers[int(bank.qids[i])]) for i in gp.items]
         db.add(Paper(
@@ -143,7 +172,8 @@ def generate_papers(db: Session, actor: User, exam: Exam) -> dict:
     exam.generation_report = json.dumps(report)
     exam.status = "GENERATED"
     audit.record(db, "PAPER_GENERATION", actor=actor, entity_type="exam", entity_id=exam.id, details={
-        "papers": len(papers), "spread": report["expected_score_spread"], "max_overlap": report["max_pairwise_overlap"], "seed_commitment": report["seed_commitment"]})
+        "papers": len(papers), "spread": report["expected_score_spread"], "max_overlap": report["max_pairwise_overlap"], "seed_commitment": report["seed_commitment"],
+        "fairness_assurance": report["uncertainty"]["fairness_assurance"], "p95_spread_under_uncertainty": report["uncertainty"]["monte_carlo"]["p95_max_spread"]})
     return public_report(report)
 
 
@@ -152,12 +182,18 @@ def public_report(r: dict) -> dict:
 
 
 def paper_composition(paper: Paper) -> list[tuple[int, int]]:
+    """Pre-seal composition (GENERATED exams only, or legacy v1 exams). Under
+    protocol v2 the escrow is erased at sealing and this raises."""
+    if not paper.composition_enc:
+        raise ServiceError(409, "paper composition was erased at sealing; it exists only inside the investigation package, "
+                                "which can be opened after the release time", "COMPOSITION_SEALED")
     return [tuple(x) for x in open_json(f"paper:{paper.exam_id}:{paper.centre_id}", paper.composition_enc)]
 
 
-def paper_plaintext(db: Session, exam: Exam, paper: Paper, centre: Centre, topic_names: dict) -> bytes:
+def paper_plaintext(db: Session, exam: Exam, paper: Paper, centre: Centre, topic_names: dict, composition: list | None = None) -> bytes:
     qs = []
-    for n, (qid, ver) in enumerate(paper_composition(paper), start=1):
+    comp = composition if composition is not None else paper_composition(paper)
+    for n, (qid, ver) in enumerate(comp, start=1):
         q = db.get(Question, qid)
         body = body_of(get_version(db, qid, ver))
         qs.append({"n": n, "section": topic_names[q.topic_id], "stem": body["stem"], "options": body["options"], "marks": 1})
@@ -178,6 +214,12 @@ def seal_exam(db: Session, actor: User, exam: Exam, beacon: BeaconClient | None 
     trustees = db.execute(select(Trustee).where(Trustee.status == "ACTIVE").order_by(Trustee.slot)).scalars().all()
     if len(trustees) != 5:
         raise ServiceError(409, f"exactly 5 active trustees required, found {len(trustees)}")
+    if any(not t.ed25519_pk or not t.x25519_pk for t in trustees):
+        raise ServiceError(409, "every trustee must have completed device enrolment before sealing")
+    try:
+        office_pk = get_investigation_office().public()
+    except InvestigationKeyUnavailable as ex:
+        raise ServiceError(503, f"cannot seal: {ex}", "NO_INVESTIGATION_KEY")
     time_pk = beacon.epoch_public(exam.release_epoch)  # verified against beacon identity
     beacon_pk = beacon.public_key
     rs_ed_pk, rs_x_pk = ks.public("release_sign"), ks.public("release_dh")
@@ -191,9 +233,10 @@ def seal_exam(db: Session, actor: User, exam: Exam, beacon: BeaconClient | None 
     topic_names = {t.id: t.name for t in db.execute(select(Topic)).scalars()}
     papers = db.execute(select(Paper).where(Paper.exam_id == exam.id).order_by(Paper.centre_id)).scalars().all()
     centres = {c.id: c for c in db.execute(select(Centre)).scalars()}
-    leaves, rows = [], []
+    leaves, rows, inv_papers = [], [], []
     for i, p in enumerate(papers):
         c = centres[p.centre_id]
+        inv_papers.append({"paper_code": p.paper_code, "centre_id": c.id, "centre_code": c.code, "composition": [list(x) for x in paper_composition(p)]})
         pt = paper_plaintext(db, exam, p, c, topic_names)
         pkg = build_package(
             exam_id=exam.id, centre_id=c.id, paper_id=p.paper_code, epoch=exam.release_epoch, not_after=exam.not_after,
@@ -213,7 +256,33 @@ def seal_exam(db: Session, actor: User, exam: Exam, beacon: BeaconClient | None 
         ts = None
     exam.manifest_root, exam.manifest_size, exam.manifest_sig = root.hex(), len(leaves), b64e(msig)
     exam.manifest_timestamp = json.dumps(ts) if ts else None
+
+    # ---- investigation package (P0-2): the only post-seal copy of the question-to-paper mapping
+    report = json.loads(exam.generation_report or "{}")
+    seed = open_json(f"genseed:{exam.id}", report["seed_sealed"]) if report.get("seed_sealed") else None
+    for ip in inv_papers:
+        ip["paper_hash"] = next(p.paper_hash for p in papers if p.paper_code == ip["paper_code"])
+    inv_payload = canonical_json({
+        "format": "ghostpaper/investigation/v1", "exam_id": exam.id, "exam_code": exam.code, "manifest_root": root.hex(),
+        "generation_seed": seed, "seed_commitment": report.get("seed_commitment"), "papers": inv_papers,
+    })
+    ipkg = build_investigation_package(exam_id=exam.id, epoch=exam.release_epoch, manifest_root=root.hex(), plaintext=inv_payload,
+                                       office_pk=office_pk, time_pk=time_pk, inv_key=investigation_key_for(master, exam.id))
+    ipkg_hash = ipkg.package_hash.hex()
+    db.add(InvestigationPackage(exam_id=exam.id, package_json=json.dumps(ipkg.to_json()), package_hash=ipkg_hash,
+                                signature=b64e(ks.signer("manifest_sign").sign(INVPKG_DOMAIN + bytes.fromhex(ipkg_hash)))))
+    # ---- erase the server-recoverable escrow: per-paper compositions and the generation seed
+    for p in papers:
+        p.composition_enc = ""
+    report.pop("seed_sealed", None)
+    report["escrow_erased_at_seal"] = True
+    exam.generation_report = json.dumps(report)
+    del inv_payload, inv_papers, seed
+    exam.protocol_version = PROTOCOL_VERSION
     exam.seal_json = json.dumps({
+        "protocol": PROTOCOL_VERSION,
+        "investigation_package_hash": ipkg_hash,
+        "office_pk": b64e(office_pk),
         "threshold": THRESHOLD,
         "trustees": [{"slot": t.slot, "trustee_id": t.id, "ed25519_pk": t.ed25519_pk, "x25519_pk": t.x25519_pk} for t in trustees],
         "master_commit": master_commit(exam.id, master),
@@ -223,13 +292,14 @@ def seal_exam(db: Session, actor: User, exam: Exam, beacon: BeaconClient | None 
         "rs_x_pk": b64e(rs_x_pk),
         "manifest_pk": b64e(ks.public("manifest_sign")),
         "leaves": [l.hex() for l in leaves],
+        "centre_x_pks": {str(p.centre_id): centres[p.centre_id].x25519_pk for p in papers},
         "sealed_at": now(),
     })
     del master, shares  # master secret is never persisted; only trustees' sealed shares remain
     exam.status = "SEALED"
     audit.record(db, "EXAM_SEALED", actor=actor, entity_type="exam", entity_id=exam.id, details={
-        "packages": len(rows), "manifest_root": root.hex(), "beacon_timestamp": bool(ts)})
-    audit.checkpoint(db, beacon)
+        "packages": len(rows), "manifest_root": root.hex(), "beacon_timestamp": bool(ts), "protocol": PROTOCOL_VERSION,
+        "investigation_package_hash": ipkg_hash, "composition_escrow_erased": True})
     return {"packages": len(rows), "manifest_root": root.hex(), "manifest_timestamp": ts}
 
 
@@ -311,7 +381,13 @@ def approval_statement(exam: Exam, rr: ReleaseRequest, slot: int, decision: str,
         "decision": decision,
         "issued_at": issued_at,
         "resealed_share_sha256": resealed_share_sha256,
+        "share_envelope": SHARE_ENVELOPE,
     }
+
+
+def trustee_reshare_context(exam: Exam, rr: ReleaseRequest, slot: int, trustee_pk: str) -> bytes:
+    return reshare_context(exam_id=exam.id, request_id=rr.id, request_nonce=rr.nonce, epoch=exam.release_epoch,
+                           manifest_root=exam.manifest_root, slot=slot, trustee_pk=trustee_pk)
 
 
 def submit_approval(db: Session, user: User, request_id: int, message: str, signature_b64: str, resealed_share_b64: str | None) -> TrusteeApproval:
@@ -330,6 +406,8 @@ def submit_approval(db: Session, user: User, request_id: int, message: str, sign
     if not rr:
         raise ServiceError(404, "release request not found")
     exam = db.get(Exam, rr.exam_id)
+    if not is_v2(exam):
+        reject("LEGACY_PROTOCOL", "examination was sealed under legacy protocol v1 (server-only share envelopes); it must be resealed", 409)
     s = seal_info(exam)
     pinned = {t["slot"]: t for t in s["trustees"]}
     if trustee.slot not in pinned or pinned[trustee.slot]["trustee_id"] != trustee.id:
@@ -346,8 +424,10 @@ def submit_approval(db: Session, user: User, request_id: int, message: str, sign
     except ValueError:
         reject("BAD_MESSAGE", "approval statement is not valid JSON")
     # 2. statement binds to this exam / request / manifest / trustee
+    if not isinstance(m, dict):
+        reject("BAD_MESSAGE", "approval statement must be a JSON object")
     expect = {"domain": APPROVAL_DOMAIN, "exam_id": exam.id, "request_id": rr.id, "request_nonce": rr.nonce, "epoch": exam.release_epoch,
-              "manifest_root": exam.manifest_root, "trustee_slot": trustee.slot}
+              "manifest_root": exam.manifest_root, "trustee_slot": trustee.slot, "share_envelope": SHARE_ENVELOPE}
     for k, v in expect.items():
         if m.get(k) != v:
             reject("WRONG_BINDING", f"approval statement field '{k}' does not match this release request (replay or misuse)")
@@ -371,7 +451,13 @@ def submit_approval(db: Session, user: User, request_id: int, message: str, sign
     if m["decision"] == "APPROVE":
         if not resealed_share_b64:
             reject("NO_SHARE", "approval must carry the trustee's re-sealed key share")
-        if sha256_hex(b64d(resealed_share_b64)) != m.get("resealed_share_sha256"):
+        try:
+            blob = b64d(resealed_share_b64)
+        except Exception:
+            reject("SHARE_MISMATCH", "re-sealed share encoding invalid")
+        if not blob or blob[0] != 2:
+            reject("LEGACY_ENVELOPE", "key share must use the two-condition (release server + time beacon) envelope")
+        if sha256_hex(blob) != m.get("resealed_share_sha256"):
             reject("SHARE_MISMATCH", "re-sealed share does not match the signed statement")
     a = TrusteeApproval(request_id=rr.id, trustee_id=trustee.id, decision=m["decision"], message=message, signature=signature_b64,
                         resealed_share=resealed_share_b64 if m["decision"] == "APPROVE" else None)
@@ -379,6 +465,13 @@ def submit_approval(db: Session, user: User, request_id: int, message: str, sign
     db.flush()
     audit.record(db, "TRUSTEE_APPROVAL", actor=user, entity_type="release_request", entity_id=rr.id, details={
         "decision": m["decision"], "slot": trustee.slot, "signature_sha256": sha256_hex(sig)})
+    # Veto semantics: once so many trustees have rejected that THRESHOLD approvals are no longer
+    # reachable (>= 3 of 5 REJECT), the request is closed as REJECTED. A new request (new nonce) is required.
+    if m["decision"] == "REJECT":
+        rejects = db.execute(select(func.count()).select_from(TrusteeApproval).where(TrusteeApproval.request_id == rr.id, TrusteeApproval.decision == "REJECT")).scalar_one()
+        if rejects > len(pinned) - THRESHOLD:
+            rr.status = "REJECTED"
+            audit.record(db, "RELEASE_REQUEST_VETOED", actor=user, entity_type="exam", entity_id=exam.id, details={"request_id": rr.id, "rejections": rejects})
     return a
 
 
@@ -403,8 +496,14 @@ def approval_status(db: Session, exam: Exam) -> dict:
 
 # ======================================================================= release execution
 def execute_release(db: Session, actor: User | None, exam: Exam, beacon: BeaconClient | None = None) -> dict:
+    """Transactional, idempotent release. The exam row is locked (SELECT ... FOR
+    UPDATE on PostgreSQL; SQLite serialises writers) so concurrent callers
+    either perform the release once or observe it as already done."""
     beacon = beacon or get_beacon()
     label = getattr(actor, "username", None) or "release-service"
+    # populate_existing: after waiting for the row lock, re-read the row - never trust the stale identity-map copy
+    locked = db.execute(select(Exam).where(Exam.id == exam.id).with_for_update().execution_options(populate_existing=True)).scalar_one()
+    exam = locked
     if exam.status == "RELEASED":
         ex = db.execute(select(ReleaseExecution).where(ReleaseExecution.exam_id == exam.id)).scalar_one()
         return {"already_released": True, "executed_at": ex.executed_at, "tokens": ex.tokens_issued}
@@ -412,10 +511,13 @@ def execute_release(db: Session, actor: User | None, exam: Exam, beacon: BeaconC
         raise ServiceError(409, f"exam is {exam.status}")
 
     def fail(code, msg, status=409):
+        db.rollback()
         audit.record(db, "RELEASE_ATTEMPT", actor=actor, actor_label=label, entity_type="exam", entity_id=exam.id, outcome="REJECTED", details={"code": code, "reason": msg})
         db.commit()
         raise ServiceError(status, msg, code)
 
+    if not is_v2(exam):
+        fail("LEGACY_PROTOCOL", "examination was sealed under legacy protocol v1; it does not carry the remediated release guarantees and must be resealed")
     btime = beacon.time()
     if btime < exam.release_epoch or now() < exam.release_epoch:
         fail("TOO_EARLY", f"release epoch not reached (beacon time {btime}, epoch {exam.release_epoch})", 425)
@@ -425,6 +527,13 @@ def execute_release(db: Session, actor: User | None, exam: Exam, beacon: BeaconC
     if not rr:
         fail("NO_REQUEST", "no open release request")
     s = seal_info(exam)
+    # The time secret is needed FIRST: trustee share envelopes cannot be opened without it (P1-2).
+    try:
+        time_sk = beacon.epoch_secret(exam.release_epoch)
+    except TooEarly:
+        fail("TOO_EARLY", "time beacon has not released the epoch key", 425)
+    if b64e(x25519_public(time_sk)) != s["time_pk"]:
+        fail("BAD_TIME_KEY", "beacon key does not match the sealed epoch key")
     pinned = {t["slot"]: t for t in s["trustees"]}
     approvals = db.execute(select(TrusteeApproval, Trustee).join(Trustee, Trustee.id == TrusteeApproval.trustee_id).where(TrusteeApproval.request_id == rr.id, TrusteeApproval.decision == "APPROVE")).all()
     ks = get_keystore()
@@ -435,8 +544,11 @@ def execute_release(db: Session, actor: User | None, exam: Exam, beacon: BeaconC
         if not ed25519_verify(b64d(pinned[t.slot]["ed25519_pk"]), a.message.encode(), b64d(a.signature)):
             continue  # a forged DB row cannot pass: the key is pinned in the sealed config
         try:
-            pt = open_sealed(ks.dh_secret(), b64d(a.resealed_share), reshare_label(exam.id, rr.id, t.slot))
-        except CryptoError:
+            ctx = trustee_reshare_context(exam, rr, t.slot, pinned[t.slot]["ed25519_pk"])
+            pt = open_sealed2(ks.dh_secret(), time_sk, b64d(a.resealed_share), ctx)
+        except (CryptoError, ValueError):
+            continue
+        if len(pt) != 33:
             continue
         shares[t.slot] = (pt[0], pt[1:])
     if len(shares) < THRESHOLD:
@@ -452,40 +564,52 @@ def execute_release(db: Session, actor: User | None, exam: Exam, beacon: BeaconC
             break
     if master is None:
         fail("BAD_SHARES", "submitted shares do not reconstruct the committed master secret (corrupted or malicious share)")
-    try:
-        time_sk = beacon.epoch_secret(exam.release_epoch)
-    except TooEarly:
-        fail("TOO_EARLY", "time beacon has not released the epoch key", 425)
-    if b64e(x25519_public(time_sk)) != s["time_pk"]:
-        fail("BAD_TIME_KEY", "beacon key does not match the sealed epoch key")
     bitmap = 0
     for slot in shares:  # record every approving trustee whose share was valid
         bitmap |= 1 << (slot - 1)
     signer = ks.signer("release_sign")
+    pinned_centre_x = s.get("centre_x_pks", {})
     centres = {c.id: c for c in db.execute(select(Centre)).scalars()}
     pkgs = db.execute(select(PackageRow).where(PackageRow.exam_id == exam.id)).scalars().all()
-    issued = 0
-    for row in pkgs:
-        c = centres[row.centre_id]
-        if c.status != "ACTIVE":
-            continue  # revoked centres receive no release key
-        tok = issue_token(exam_id=exam.id, centre_id=c.id, epoch=exam.release_epoch, not_after=exam.not_after, bitmap=bitmap,
-                          time_sk=time_sk, release_key=release_key_for(master, exam.id, c.id), centre_x_pk=b64d(c.x25519_pk),
-                          rs_x_sk=ks.dh_secret(), rs_sign=signer.sign)
-        raw = tok.encode()
-        assert len(raw) == TOKEN_LEN <= 200
-        channel = "SMS" if c.connectivity == "OFFLINE" else "ONLINE"
-        db.add(ReleaseTokenRow(exam_id=exam.id, centre_id=c.id, token=tok.encode_text(), nonce=tok.nonce.hex(), size_bytes=len(raw), channel=channel))
-        if channel == "SMS":
-            db.add(SmsOutbox(centre_id=c.id, exam_id=exam.id, to_number=c.sms_number, body=tok.encode_text()))
-        issued += 1
-    del master
-    rr.status = "EXECUTED"
-    exam.status = "RELEASED"
-    db.add(ReleaseExecution(exam_id=exam.id, request_id=rr.id, trustee_bitmap=bitmap, time_key_verified=True, tokens_issued=issued, beacon_time=btime))
+    try:
+        issued = 0
+        for row in pkgs:
+            c = centres[row.centre_id]
+            if c.status != "ACTIVE":
+                continue  # revoked centres receive no release key
+            # Mask to the device key the package was SEALED to (pinned at seal time), so a later credential
+            # rotation does not silently break an already sealed examination (P2-2).
+            x_pk = pinned_centre_x.get(str(c.id), c.x25519_pk)
+            tok = issue_token(exam_id=exam.id, centre_id=c.id, epoch=exam.release_epoch, not_after=exam.not_after, bitmap=bitmap,
+                              time_sk=time_sk, release_key=release_key_for(master, exam.id, c.id), centre_x_pk=b64d(x_pk),
+                              rs_x_sk=ks.dh_secret(), rs_sign=signer.sign)
+            raw = tok.encode()
+            if len(raw) != TOKEN_LEN or len(raw) > TOKEN_MAX:
+                raise ServiceError(500, "release token size invariant violated", "TOKEN_SIZE")
+            channel = "SMS" if c.connectivity == "OFFLINE" else "ONLINE"
+            db.add(ReleaseTokenRow(exam_id=exam.id, centre_id=c.id, token=tok.encode_text(), nonce=tok.nonce.hex(), size_bytes=len(raw), channel=channel))
+            if channel == "SMS":
+                db.add(SmsOutbox(centre_id=c.id, exam_id=exam.id, to_number=c.sms_number, body=tok.encode_text()))
+            issued += 1
+        # Investigation key: sealed to the investigation office ONLY now, after T (P0-2).
+        ip = db.execute(select(InvestigationPackage).where(InvestigationPackage.exam_id == exam.id)).scalar_one_or_none()
+        if ip is not None:
+            ip.release_key_sealed = b64e(seal(b64d(s["office_pk"]), investigation_key_for(master, exam.id), invkey_label(exam.id)))
+        del master
+        rr.status = "EXECUTED"
+        exam.status = "RELEASED"
+        db.add(ReleaseExecution(exam_id=exam.id, request_id=rr.id, trustee_bitmap=bitmap, time_key_verified=True, tokens_issued=issued, beacon_time=btime))
+        db.flush()
+    except IntegrityError:
+        # another worker released concurrently (unique exam/centre token or execution row):
+        # discard everything this attempt wrote and report the committed release (idempotent)
+        db.rollback()
+        ex = db.execute(select(ReleaseExecution).where(ReleaseExecution.exam_id == exam.id)).scalar_one_or_none()
+        if ex is None:
+            raise ServiceError(409, "concurrent release conflict; retry", "RETRY")
+        return {"already_released": True, "executed_at": ex.executed_at, "tokens": ex.tokens_issued}
     audit.record(db, "RELEASE_EXECUTED", actor=actor, actor_label=label, entity_type="exam", entity_id=exam.id, details={
         "trustee_slots": sorted(shares), "combination_used": list(used), "tokens": issued, "beacon_time": btime})
-    audit.checkpoint(db, beacon)
     return {"released": True, "tokens": issued, "trustee_slots": sorted(shares), "beacon_time": btime}
 
 
@@ -533,51 +657,111 @@ def centre_event_hash(prev: str, ev: dict) -> str:
     return sha256_hex(bytes.fromhex(prev), canonical_json({"seq": ev["seq"], "type": ev["type"], "payload": ev["payload"], "device_time": ev["device_time"]}))
 
 
-def sync_centre_events(db: Session, centre: Centre, actor: User, events: list[dict], model=None, domain: bytes = b"GP-CENTRE-EVT-v1", audit_type: str = "CENTRE_SYNC") -> dict:
-    """Idempotent, order-checked ingestion of a device's signed local log
-    (centre terminal, or hall watchdog with model=WatchdogEvent)."""
+def sync_centre_events(db: Session, centre: Centre, actor: User, events: list[dict], model=None, domain: bytes = b"GP-CENTRE-EVT-v1",
+                       audit_type: str = "CENTRE_SYNC", pk_b64: str | None = None, stream: str | None = None, scope: dict | None = None) -> dict:
+    """Idempotent, order-checked ingestion of a device's signed, hash-linked local log
+    (centre terminal, or hall watchdog with model=WatchdogEvent).
+
+    Offline one-time use cannot be ENFORCED by browser storage (it can be cleared,
+    restored from backup or cloned). What the server can do - and does here - is
+    DETECT it when the device synchronises (audit P2-1):
+      * FORK            - a different event at an already-synchronised seq (restored backup / clone)
+      * SEQUENCE_RESET  - a fresh chain from seq 1 after history exists (storage cleared)
+      * NONCE_REUSE     - a release-token nonce unlocked more than once
+      * GAP / BAD_LINK / HASH_MISMATCH / BAD_SIGNATURE - malformed or forged submissions
+    Every conflicting submission is PRESERVED (DeviceSyncConflict) with its signature
+    validity; nothing is silently discarded. Genuine anti-rollback needs trusted
+    hardware, platform attestation or a monotonic counter."""
     model = model or CentreEvent
-    pk = b64d(centre.ed25519_pk)
-    last = db.execute(select(model).where(model.centre_id == centre.id).order_by(model.seq.desc()).limit(1)).scalar_one_or_none()
+    stream = stream or ("WATCHDOG" if model is not CentreEvent else "TERMINAL")
+    pk = b64d(pk_b64 or centre.ed25519_pk)
+    scope = scope or {}
+    sc = [getattr(model, k) == v for k, v in scope.items()]  # per-device stream (watchdog)
+    last = db.execute(select(model).where(model.centre_id == centre.id, *sc).order_by(model.seq.desc()).limit(1)).scalar_one_or_none()
+    seen_nonces: dict[str, int] = {}
+    for row in db.execute(select(model).where(model.centre_id == centre.id, *sc, model.event_type == "UNLOCK_SUCCESS")).scalars():
+        n = json.loads(row.payload).get("nonce")
+        if n:
+            seen_nonces.setdefault(f"{json.loads(row.payload).get('exam_id')}:{n}", row.seq)
     accepted = duplicates = 0
-    rejected = []
-    for ev in sorted(events, key=lambda e: e["seq"]):
-        existing = db.execute(select(model).where(model.centre_id == centre.id, model.seq == ev["seq"])).scalar_one_or_none()
+    rejected, alerts = [], []
+
+    def sig_ok(ev) -> bool:
+        try:
+            h = centre_event_hash(ev.get("prev_hash", "0" * 64), ev)
+            return h == ev.get("hash") and ed25519_verify(pk, domain + bytes.fromhex(h), b64d(ev["signature"]))
+        except Exception:
+            return False
+
+    def conflict(kind: str, ev: dict, reason: str, existing_hash: str | None = None):
+        try:
+            seq = int(ev.get("seq", 0))
+        except (TypeError, ValueError):
+            seq = 0
+        db.add(DeviceSyncConflict(centre_id=centre.id, stream=stream, kind=kind, seq=seq, existing_hash=existing_hash,
+                                  submitted_event=json.dumps(ev, default=str)[:8000], signature_valid=sig_ok(ev), detail=reason[:2000]))
+        rejected.append({"seq": seq, "reason": reason, "kind": kind})
+        if kind in ("FORK", "SEQUENCE_RESET", "NONCE_REUSE"):
+            alerts.append({"kind": kind, "seq": seq, "reason": reason})
+
+    try:
+        ordered = sorted(events, key=lambda e: int(e["seq"]))
+    except (KeyError, TypeError, ValueError):
+        raise ServiceError(400, "every event needs an integer seq")
+    for ev in ordered:
+        existing = db.execute(select(model).where(model.centre_id == centre.id, *sc, model.seq == ev["seq"])).scalar_one_or_none()
         if existing:
             if existing.hash == ev.get("hash"):
                 duplicates += 1
                 continue
-            rejected.append({"seq": ev["seq"], "reason": "conflicts with previously synchronised event (fork/tamper)"})
+            kind = "SEQUENCE_RESET" if ev.get("prev_hash") == "0" * 64 and int(ev["seq"]) == 1 else "FORK"
+            conflict(kind, ev, "conflicts with a previously synchronised event: device state was cleared, restored from a backup or cloned "
+                               "(" + ("new chain started from seq 1" if kind == "SEQUENCE_RESET" else f"different event at seq {ev['seq']}") + ")", existing.hash)
+            pl = ev.get("payload") or {}
+            nkey = f"{pl.get('exam_id')}:{pl.get('nonce')}"
+            if ev.get("type") == "UNLOCK_SUCCESS" and pl.get("nonce") and nkey in seen_nonces:
+                conflict("NONCE_REUSE", ev, f"release token nonce {pl.get('nonce')} was already unlocked (seq {seen_nonces[nkey]}) - replay after state rollback")
             continue
         prev = last.hash if last else "0" * 64
         exp_seq = (last.seq + 1) if last else 1
         if ev["seq"] != exp_seq:
-            rejected.append({"seq": ev["seq"], "reason": f"gap: expected seq {exp_seq}"})
+            conflict("GAP", ev, f"gap: expected seq {exp_seq}")
             continue
         if ev.get("prev_hash") != prev:
-            rejected.append({"seq": ev["seq"], "reason": "prev_hash does not link"})
+            conflict("BAD_LINK", ev, "prev_hash does not link")
             continue
         h = centre_event_hash(prev, ev)
         if h != ev.get("hash"):
-            rejected.append({"seq": ev["seq"], "reason": "hash mismatch"})
+            conflict("HASH_MISMATCH", ev, "hash mismatch")
             continue
         try:
             sig = b64d(ev["signature"])
         except Exception:
             sig = b""
         if not ed25519_verify(pk, domain + bytes.fromhex(h), sig):
-            rejected.append({"seq": ev["seq"], "reason": "signature invalid"})
+            conflict("BAD_SIGNATURE", ev, "signature invalid")
             continue
         row = model(centre_id=centre.id, seq=ev["seq"], event_type=str(ev["type"])[:32], payload=json.dumps(ev["payload"])[:4000],
-                          device_time=int(ev["device_time"]), prev_hash=prev, hash=h, signature=ev["signature"])
+                    device_time=int(ev["device_time"]), prev_hash=prev, hash=h, signature=ev["signature"], **scope)
         db.add(row)
         db.flush()
         last = row
         accepted += 1
+        if ev.get("type") == "UNLOCK_SUCCESS":
+            pl = ev.get("payload") or {}
+            key = f"{pl.get('exam_id')}:{pl.get('nonce')}"
+            if pl.get("nonce") and key in seen_nonces:
+                conflict("NONCE_REUSE", ev, f"release token nonce {pl.get('nonce')} unlocked again (first at seq {seen_nonces[key]}) - replay after state rollback or clone")
+                rejected.pop()  # the event itself is valid and was accepted; only the alert stands
+            else:
+                seen_nonces[key] = ev["seq"]
     centre.last_seen_at = now()
-    audit.record(db, audit_type, actor=actor, entity_type="centre", entity_id=centre.id, outcome="SUCCESS" if not rejected else "PARTIAL",
-                 details={"accepted": accepted, "duplicates": duplicates, "rejected": len(rejected)})
-    return {"accepted": accepted, "duplicates": duplicates, "rejected": rejected, "head_seq": last.seq if last else 0}
+    audit.record(db, audit_type, actor=actor, entity_type="centre", entity_id=centre.id, outcome="SUCCESS" if not rejected and not alerts else "PARTIAL",
+                 details={"accepted": accepted, "duplicates": duplicates, "rejected": len(rejected), "alerts": len(alerts)})
+    if alerts:
+        audit.record(db, "DEVICE_SYNC_CONFLICT", actor=actor, entity_type="centre", entity_id=centre.id, outcome="ALERT",
+                     details={"stream": stream, "alerts": [a["kind"] for a in alerts][:20]})
+    return {"accepted": accepted, "duplicates": duplicates, "rejected": rejected, "alerts": alerts, "head_seq": last.seq if last else 0}
 
 
 def exam_summary(db: Session, exam: Exam) -> dict:

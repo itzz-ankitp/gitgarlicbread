@@ -1,5 +1,10 @@
 """Ghost Paper Time Beacon - an INDEPENDENT trusted time service.
 
+PROTOTYPE STATUS: this is a SIMULATED, single-operator beacon. Its guarantees
+hold only if it runs on separate infrastructure, under a separate operator,
+from the examination API. Production must replace it with a threshold network
+(drand + tlock) and an independently operated witness log.
+
 Run as a separate process, ideally operated by a different organisation from
 the examination authority (production: replace with drand + tlock, a
 threshold network of independent operators).
@@ -22,6 +27,7 @@ derive time_sk_T before T.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import struct
@@ -30,7 +36,7 @@ import threading
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -95,15 +101,23 @@ class BeaconCore:
         return rec
 
     def witness(self, digest_hex: str) -> list[dict]:
+        return [r for r in self._records() if r["digest"] == digest_hex]
+
+    def witness_prefix(self, prefix: str, limit: int = 100_000) -> list[dict]:
+        """All signed records whose label starts with `prefix` (e.g. one audit ledger's
+        checkpoints), so a verifier can enumerate EXPECTED checkpoints - not just look
+        up the ones the audited party chooses to show."""
+        out = [r for r in self._records() if r.get("label", "").startswith(prefix)]
+        return out[:limit]
+
+    def _records(self):
         if not self._log_path.exists():
-            return []
-        out = []
-        with open(self._log_path) as f:
-            for line in f:
-                r = json.loads(line)
-                if r["digest"] == digest_hex:
-                    out.append(r)
-        return out
+            return
+        with self._lock, open(self._log_path) as f:
+            lines = f.readlines()
+        for line in lines:
+            if line.strip():
+                yield json.loads(line)
 
 
 class TsReq(BaseModel):
@@ -111,10 +125,33 @@ class TsReq(BaseModel):
     label: str = Field(default="", max_length=128)
 
 
-def create_app(core: BeaconCore | None = None) -> FastAPI:
+class _Limiter:
+    """Per-client sliding window for timestamp requests (the beacon is a single process)."""
+
+    def __init__(self, limit: int, window_s: float):
+        self.limit, self.window, self.hits, self.lock = limit, window_s, {}, threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        t = time.monotonic()
+        with self.lock:
+            q = [x for x in self.hits.get(key, []) if t - x < self.window]
+            if len(q) >= self.limit:
+                self.hits[key] = q
+                return False
+            q.append(t)
+            self.hits[key] = q
+            return True
+
+
+def create_app(core: BeaconCore | None = None, token: str | None = None) -> FastAPI:
+    """`token` (or GP_BEACON_TOKEN): when set, POST /v1/timestamp requires
+    `Authorization: Bearer <token>` (P3: unauthenticated timestamp requests let
+    anyone fill the witness log). Read endpoints stay public: they are the transparency surface."""
     core = core or BeaconCore(Path(os.environ.get("GP_BEACON_DATA_DIR", Path(__file__).resolve().parent / "data")))
-    app = FastAPI(title="Ghost Paper Time Beacon", version="1.0")
-    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=[])
+    token = token if token is not None else os.environ.get("GP_BEACON_TOKEN", "")
+    limiter = _Limiter(int(os.environ.get("GP_BEACON_TS_RATE", "600")), 60.0)
+    app = FastAPI(title="Ghost Paper Time Beacon (SIMULATED single-operator beacon)", version="1.1")
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=[])
     app.state.core = core
 
     @app.get("/v1/info")
@@ -144,8 +181,19 @@ def create_app(core: BeaconCore | None = None) -> FastAPI:
         return s
 
     @app.post("/v1/timestamp")
-    def timestamp(req: TsReq):
+    def timestamp(req: TsReq, request: Request):
+        if token and not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {token}"):
+            raise HTTPException(401, "timestamp requests require the beacon client token")
+        client = request.client.host if request.client else "unknown"
+        if not limiter.allow(client):
+            raise HTTPException(429, "timestamp rate limit exceeded")
         return core.timestamp(req.digest, req.label)
+
+    @app.get("/v1/witness")
+    def witness_prefix(label_prefix: str):
+        if len(label_prefix) < 6:
+            raise HTTPException(400, "label_prefix too short")
+        return {"records": core.witness_prefix(label_prefix)}
 
     @app.get("/v1/witness/{digest}")
     def witness(digest: str):

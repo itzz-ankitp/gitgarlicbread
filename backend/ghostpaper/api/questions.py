@@ -82,7 +82,7 @@ def create(req: QuestionBody, user: User = Depends(SETTER), db: Session = Depend
         raise HTTPException(409, f"setter limit reached ({QUOTA} assigned + {RESERVE} reserve)")
     if not db.get(Topic, req.topic_id):
         raise HTTPException(400, "unknown topic")
-    q = Question(topic_id=req.topic_id, setter_id=user.id, status="DRAFT")
+    q = Question(topic_id=req.topic_id, setter_id=user.id, status="DRAFT", calibration_status="UNCALIBRATED")
     set_difficulty(q, req.difficulty_b)
     db.add(q)
     db.flush()
@@ -101,6 +101,7 @@ def update(qid: int, req: QuestionBody, user: User = Depends(SETTER), db: Sessio
         raise HTTPException(400, "unknown topic")
     q.topic_id = req.topic_id
     set_difficulty(q, req.difficulty_b)
+    q.calibration_status, q.difficulty_se = "UNCALIBRATED", None  # a setter's estimate is never treated as calibrated
     q.status = "DRAFT"
     v = add_version(db, q, req.model_dump(), user)
     audit.record(db, "QUESTION_MODIFIED", actor=user, entity_type="question", entity_id=q.id, details={"version": v.version, "content_hash": v.content_hash})
@@ -143,6 +144,11 @@ class ReviewReq(BaseModel):
     decision: str = Field(pattern="^(APPROVE|REJECT)$")
     comment: str = Field(default="", max_length=2000)
     calibrated_b: float | None = Field(default=None, ge=-3, le=3)
+    # Calibration evidence (P2-4). Without SE + sample size + method a calibrated_b is only PROVISIONAL.
+    difficulty_se: float | None = Field(default=None, gt=0, le=3)
+    calibration_sample_size: int | None = Field(default=None, ge=1, le=10_000_000)
+    calibration_method: str | None = Field(default=None, max_length=64)
+    calibration_version: str | None = Field(default=None, max_length=32)
     version: int
 
 
@@ -160,11 +166,19 @@ def review(qid: int, req: ReviewReq, user: User = Depends(REVIEWER), db: Session
     db.add(QuestionReview(question_id=q.id, version=q.current_version, reviewer_id=user.id, decision=req.decision, comment=req.comment, calibrated_b=req.calibrated_b))
     if req.calibrated_b is not None:
         set_difficulty(q, req.calibrated_b)
+        full = req.difficulty_se is not None and req.calibration_sample_size is not None and bool(req.calibration_method)
+        q.calibration_status = "CALIBRATED" if full else "PROVISIONAL"
+        q.difficulty_se = req.difficulty_se
+        q.calibration_sample_size = req.calibration_sample_size
+        q.calibration_method = req.calibration_method or ("reviewer-judgement" if not full else None)
+        q.calibration_version = req.calibration_version
+        q.calibrated_at = now()
     if req.decision == "APPROVE":
         q.status, q.approved_version = "APPROVED", q.current_version
     else:
         q.status = "REJECTED"
     q.updated_at = now()
-    audit.record(db, "QUESTION_REVIEWED", actor=user, entity_type="question", entity_id=q.id, details={"decision": req.decision, "version": q.current_version, "calibrated_b": req.calibrated_b})
+    audit.record(db, "QUESTION_REVIEWED", actor=user, entity_type="question", entity_id=q.id, details={"decision": req.decision, "version": q.current_version, "calibrated_b": req.calibrated_b,
+                                                                                                    "calibration_status": q.calibration_status, "difficulty_se": q.difficulty_se})
     db.commit()
     return question_view(db, q, include_body=False)

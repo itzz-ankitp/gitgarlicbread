@@ -20,9 +20,10 @@ class TooEarly(Exception):
 
 
 class BeaconClient:
-    def __init__(self, base_url: str | None = None, http: httpx.Client | None = None, pinned_pk: bytes | None = None):
+    def __init__(self, base_url: str | None = None, http: httpx.Client | None = None, pinned_pk: bytes | None = None, token: str | None = None):
         self.http = http or httpx.Client(base_url=base_url or get_settings().beacon_url, timeout=5.0)
         self._pk = pinned_pk
+        self.token = token if token is not None else get_settings().beacon_token
 
     def _get(self, path: str):
         try:
@@ -62,8 +63,9 @@ class BeaconClient:
         return sk
 
     def timestamp(self, digest_hex: str, label: str = "") -> dict:
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         try:
-            r = self.http.post("/v1/timestamp", json={"digest": digest_hex, "label": label})
+            r = self.http.post("/v1/timestamp", json={"digest": digest_hex, "label": label}, headers=headers)
         except httpx.HTTPError as e:
             raise BeaconUnavailable(str(e)) from e
         if r.status_code != 200:
@@ -73,6 +75,23 @@ class BeaconClient:
         if rec["digest"] != digest_hex or not ed25519_verify(self.public_key, msg, b64d(rec["signature"])):
             raise CryptoError("beacon timestamp signature invalid")
         return rec
+
+
+    def witness_records(self, label_prefix: str) -> list[dict]:
+        """Every witness record under a label prefix, each signature-verified.
+        Raises BeaconUnavailable / CryptoError; never silently drops a bad record."""
+        try:
+            r = self.http.get("/v1/witness", params={"label_prefix": label_prefix})
+        except httpx.HTTPError as e:
+            raise BeaconUnavailable(str(e)) from e
+        if r.status_code != 200:
+            raise BeaconUnavailable(f"witness HTTP {r.status_code}")
+        recs = r.json()["records"]
+        for rec in recs:
+            msg = b"GP-BEACON-TS-v1" + struct.pack(">Q", int(rec["time"])) + bytes.fromhex(rec["digest"]) + rec.get("label", "").encode()
+            if not ed25519_verify(self.public_key, msg, b64d(rec["signature"])):
+                raise CryptoError(f"beacon witness record signature invalid ({rec.get('label')})")
+        return recs
 
 
 _beacon: BeaconClient | None = None

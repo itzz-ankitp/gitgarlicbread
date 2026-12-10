@@ -29,6 +29,7 @@ The **release token** (<= 200 bytes, fixed 148 bytes) is what reaches a centre a
 """
 from __future__ import annotations
 
+import re
 import struct
 from dataclasses import dataclass
 
@@ -56,7 +57,8 @@ TOKEN_LEN = TOKEN_HEAD.size + 32 + 32 + 64  # 148
 TOKEN_MAX = 200
 TOKEN_SIG_DOMAIN = b"GP-TOKEN-v1"
 PACKAGE_INFO = b"ghostpaper/package/v1"
-assert TOKEN_LEN <= TOKEN_MAX
+if TOKEN_LEN > TOKEN_MAX:  # protocol invariant: the offline payload must fit the 200-byte limit
+    raise RuntimeError("release token exceeds the 200-byte offline payload limit")
 
 
 def release_key_for(master: bytes, exam_id: int, centre_id: int) -> bytes:
@@ -198,7 +200,7 @@ class ReleaseToken:
     @classmethod
     def decode_text(cls, s: str) -> "ReleaseToken":
         try:
-            raw = b64d(s)
+            raw = b64d(normalize_release_text(s))
         except Exception as e:
             raise CryptoError("release token is not valid base64url") from e
         return cls.decode(raw)
@@ -271,3 +273,99 @@ def unlock_package(token: ReleaseToken, pkg: Package, centre_x_sk: bytes, centre
     if sha256(pt).hex() != h["paper_hash"]:
         raise UnlockError("HASH_MISMATCH", "decrypted paper hash mismatch")
     return pt
+
+
+# ------------------------------------------------------------------ investigation package (protocol v2)
+# Replaces the server-side plaintext-recoverable composition escrow (audit P0-2).
+# The question-to-paper mapping and the generation seed are encrypted at seal
+# time under a key that needs ALL of:
+#   * the investigation office's X25519 secret (held outside the API keystore),
+#   * the time-beacon secret for epoch T,
+#   * an investigation key derived from the trustee-held master secret M.
+INVESTIGATION_INFO = b"ghostpaper/investigation/v1"
+PROTOCOL_VERSION = 2
+
+
+def investigation_key_for(master: bytes, exam_id: int) -> bytes:
+    return hkdf(master, salt=b"ghostpaper/investigation-key", info=struct.pack(">I", exam_id))
+
+
+def investigation_commit(exam_id: int, inv_key: bytes) -> bytes:
+    return sha256(b"gp/investigation-commit/v1", struct.pack(">I", exam_id), inv_key)
+
+
+def build_investigation_package(*, exam_id: int, epoch: int, manifest_root: str, plaintext: bytes, office_pk: bytes, time_pk: bytes, inv_key: bytes) -> Package:
+    eph = DHKey.generate()
+    header = {
+        "v": PROTOCOL_VERSION,
+        "kind": "investigation",
+        "exam_id": exam_id,
+        "epoch": epoch,
+        "manifest_root": manifest_root,
+        "eph_pk": b64e(eph.public),
+        "office_pk": b64e(office_pk),
+        "time_pk": b64e(time_pk),
+        "release_commit": b64e(investigation_commit(exam_id, inv_key)),
+        "payload_hash": sha256(plaintext).hex(),
+    }
+    hb = canonical_json(header)
+    ikm = eph.exchange(office_pk) + eph.exchange(time_pk) + inv_key
+    key = hkdf(ikm, salt=sha256(hb), info=INVESTIGATION_INFO)
+    nonce, ct = aead_encrypt(key, plaintext, aad=hb)
+    return Package(header=header, nonce=nonce, ciphertext=ct)
+
+
+def open_investigation_package(pkg: Package, *, office_sk: bytes, time_sk: bytes, inv_key: bytes, exam_id: int, epoch: int, manifest_root: str) -> bytes:
+    h = pkg.header
+    if h.get("kind") != "investigation" or h.get("v") != PROTOCOL_VERSION:
+        raise CryptoError("not a v2 investigation package")
+    if h["exam_id"] != exam_id or h["epoch"] != epoch or h["manifest_root"] != manifest_root:
+        raise CryptoError("investigation package is bound to a different examination, epoch or manifest")
+    if not ct_equal(x25519_public(time_sk), b64d(h["time_pk"])):
+        raise CryptoError("time key does not match the epoch key sealed into the investigation package")
+    if not ct_equal(x25519_public(office_sk), b64d(h["office_pk"])):
+        raise CryptoError("investigation office key does not match the package")
+    if not ct_equal(investigation_commit(exam_id, inv_key), b64d(h["release_commit"])):
+        raise CryptoError("investigation release key does not match the package commitment")
+    eph = b64d(h["eph_pk"])
+    hb = pkg.header_bytes
+    key = hkdf(x25519(office_sk, eph) + x25519(time_sk, eph) + inv_key, salt=sha256(hb), info=INVESTIGATION_INFO)
+    pt = aead_decrypt(key, pkg.nonce, pkg.ciphertext, aad=hb)
+    if sha256(pt).hex() != h["payload_hash"]:
+        raise CryptoError("investigation payload hash mismatch")
+    return pt
+
+
+def reshare_context(*, exam_id: int, request_id: int, request_nonce: str, epoch: int, manifest_root: str, slot: int, trustee_pk: str) -> bytes:
+    """Authenticated context of a trustee's v2 share envelope."""
+    return canonical_json({
+        "domain": "GP-RESHARE-v2", "exam_id": exam_id, "request_id": request_id, "request_nonce": request_nonce,
+        "epoch": epoch, "manifest_root": manifest_root, "trustee_slot": slot, "trustee_pk": trustee_pk,
+    })
+
+
+# ------------------------------------------------------------------ SMS transport (P3)
+# The application payload is the 148-byte token (<= 200 bytes), i.e. 198 base64url
+# characters. That exceeds one 160-character SMS, so TRANSPORT segmentation is
+# separate from the payload limit: two GSM-7 concatenated segments (<= 153 chars
+# each with the UDH), marked GPi/n, grouped in blocks of 6 for manual entry.
+# Base64url characters (A-Z a-z 0-9 - _) are all in the GSM 03.38 basic set.
+SMS_SEGMENT_CHARS = 153
+_MARKER = re.compile(r"GP\d/\d")
+
+
+def normalize_release_text(s: str) -> str:
+    """Strip SMS segment markers and all whitespace (a marker contains '/', which is
+    not in the base64url alphabet, so it can never collide with token text)."""
+    return re.sub(r"\s+", "", _MARKER.sub("", s))
+
+
+def sms_segments(token_text: str, group: int = 6) -> list[str]:
+    groups = [token_text[i:i + group] for i in range(0, len(token_text), group)]
+    for n in range(1, 10):
+        per = -(-len(groups) // n)
+        parts = [groups[i:i + per] for i in range(0, len(groups), per)]
+        segs = [f"GP{i + 1}/{len(parts)} " + " ".join(g) for i, g in enumerate(parts)]
+        if all(len(x) <= SMS_SEGMENT_CHARS for x in segs):
+            return segs
+    raise CryptoError("token too long for SMS transport")

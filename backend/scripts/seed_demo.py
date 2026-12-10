@@ -41,6 +41,17 @@ def main():
         from ghostpaper import models  # noqa: F401
         from ghostpaper.db import Base, get_engine
 
+        # declare the current audit ledger retired (witnessed) so the new ledger is not reported as a rewrite
+        try:
+            from ghostpaper import audit as _audit
+
+            init_db()
+            with db_session() as db:
+                if _audit.retire_ledger(db):
+                    print("previous audit ledger retired (witnessed by the beacon)")
+        except Exception as ex:
+            print(f"warning: could not retire the previous audit ledger: {ex}")
+
         Base.metadata.drop_all(get_engine())
         for d in ["evidence", "demo_keys"]:
             shutil.rmtree(s.data_dir / d, ignore_errors=True)
@@ -70,6 +81,24 @@ def main():
     write_credentials_note(s.data_dir / "DEMO_CREDENTIALS.md")
     tk = keys["trustees"]
     ck = keys["centres"]
+
+    # dedicated hall-watchdog keys for two offline centres (simulated device enrolment, P2-8)
+    import os as _os
+
+    from ghostpaper.crypto.primitives import SigningKey, b64e
+    from ghostpaper.models import Centre as _C, WatchdogDevice
+
+    wd_dir = s.data_dir / "demo_keys" / "watchdog"
+    wd_dir.mkdir(parents=True, exist_ok=True)
+    with db_session() as db:
+        for code in ("C005", "C010"):
+            k = SigningKey.generate()
+            kf = {"kind": "watchdog", "id": code, "ed25519_sk": b64e(k.sk), "ed25519_pk": b64e(k.public)}
+            cen = db.execute(select(_C).where(_C.code == code)).scalar_one()
+            db.add(WatchdogDevice(centre_id=cen.id, ed25519_pk=kf["ed25519_pk"]))
+            fd = _os.open(wd_dir / f"{code}-watchdog.json", _os.O_WRONLY | _os.O_CREAT | _os.O_TRUNC, 0o600)
+            with _os.fdopen(fd, "w") as f:
+                json.dump(kf, f, indent=1)
 
     def approve(db, exam, slots):
         for slot in slots:
@@ -150,7 +179,8 @@ def _trustee_ctx(db, user):
         s = svc.seal_info(exam)
         share = db.execute(select(TrusteeShare).where(TrusteeShare.exam_id == exam.id, TrusteeShare.trustee_id == t.id)).scalar_one()
         out.append({"request_id": rr.id, "request_nonce": rr.nonce, "exam_id": exam.id, "exam_code": exam.code, "epoch": exam.release_epoch,
-                    "manifest_root": exam.manifest_root, "trustee_slot": t.slot, "sealed_share": share.sealed_share, "rs_x_pk": s["rs_x_pk"]})
+                    "manifest_root": exam.manifest_root, "trustee_slot": t.slot, "sealed_share": share.sealed_share, "rs_x_pk": s["rs_x_pk"],
+                    "time_pk": s["time_pk"], "trustee_pk": t.ed25519_pk})
     return out
 
 

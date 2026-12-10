@@ -56,7 +56,8 @@ class KeyStore:
 
     # -- signing
     def signer(self, purpose: str) -> SigningKey:
-        assert KEY_PURPOSES[purpose] == "ed25519"
+        if KEY_PURPOSES.get(purpose) != "ed25519":
+            raise ValueError(f"{purpose} is not an Ed25519 signing key")
         return SigningKey(self._load(purpose))
 
     def public(self, purpose: str) -> bytes:
@@ -87,3 +88,61 @@ def _ks(path: str) -> KeyStore:
 
 def get_keystore() -> KeyStore:
     return _ks(str(get_settings().key_dir))
+
+
+# ---------------------------------------------------------------------------
+# Investigation office key (audit P0-2). Deliberately NOT part of KeyStore:
+# ordinary API routes never receive it. Production configures only the public
+# key on the API host (GP_INVESTIGATION_OFFICE_PK); the private key lives with
+# the investigation office (GP_INVESTIGATION_KEY_DIR on its workstation / HSM).
+# Demo mode generates a local keypair in a separate directory to simulate that.
+class InvestigationKeyUnavailable(Exception):
+    pass
+
+
+class InvestigationOffice:
+    FILE = "investigation_office.key.json"
+
+    def __init__(self, key_dir: Path, configured_pk: str = "", allow_generate: bool = False):
+        self.key_dir = key_dir
+        self.configured_pk = configured_pk
+        self.allow_generate = allow_generate
+
+    def _file(self) -> Path:
+        return self.key_dir / self.FILE
+
+    def _ensure(self) -> None:
+        p = self._file()
+        if p.exists() or self.configured_pk or not self.allow_generate:
+            return
+        self.key_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.key_dir, 0o700)
+        k = DHKey.generate()
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"purpose": "investigation_office", "alg": "x25519", "sk": b64e(k.sk), "pk": b64e(k.public),
+                       "note": "SIMULATED investigation office key (demo mode). Production: held by the investigation office only."}, f)
+
+    def public(self) -> bytes:
+        if self.configured_pk:
+            return b64d(self.configured_pk)
+        self._ensure()
+        p = self._file()
+        if not p.exists():
+            raise InvestigationKeyUnavailable("investigation office public key not provisioned (set GP_INVESTIGATION_OFFICE_PK)")
+        return b64d(json.loads(p.read_text())["pk"])
+
+    def secret(self) -> bytes:
+        p = self._file()
+        if not p.exists():
+            raise InvestigationKeyUnavailable("investigation office private key is not available on this host")
+        d = json.loads(p.read_text())
+        sk = b64d(d["sk"])
+        if DHKey(sk).public != self.public():
+            raise InvestigationKeyUnavailable("investigation office private key does not match the provisioned public key")
+        return sk
+
+
+def get_investigation_office() -> InvestigationOffice:
+    s = get_settings()
+    return InvestigationOffice(s.investigation_key_dir, s.investigation_office_pk, allow_generate=s.demo_mode)

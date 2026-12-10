@@ -75,6 +75,13 @@ class Question(Base):
     # Rasch difficulty (logits). Setter proposes, reviewer calibrates.
     difficulty_b: Mapped[float] = mapped_column(Float, default=0.0)
     difficulty_label: Mapped[str] = mapped_column(String(8), default="MEDIUM")
+    # Calibration provenance (audit P2-4). A difficulty without a standard error is NOT treated as precise.
+    difficulty_se: Mapped[float | None] = mapped_column(Float, nullable=True)
+    calibration_status: Mapped[str | None] = mapped_column(String(16), nullable=True)  # UNCALIBRATED | SYNTHETIC | PROVISIONAL | CALIBRATED
+    calibration_sample_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    calibration_method: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    calibration_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    calibrated_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[int] = mapped_column(BigInteger, default=now)
     updated_at: Mapped[int] = mapped_column(BigInteger, default=now)
     versions = relationship("QuestionVersion", back_populates="question", order_by="QuestionVersion.version")
@@ -139,9 +146,28 @@ class Trustee(Base):
     slot: Mapped[int] = mapped_column(Integer, unique=True)
     ed25519_pk: Mapped[str] = mapped_column(String(64))
     x25519_pk: Mapped[str] = mapped_column(String(64))
-    status: Mapped[str] = mapped_column(String(16), default="ACTIVE")
+    status: Mapped[str] = mapped_column(String(16), default="ACTIVE")  # PENDING | ACTIVE | REVOKED
+    key_version: Mapped[int | None] = mapped_column(Integer, nullable=True, default=1)
+    enrolled_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    enrollment_method: Mapped[str | None] = mapped_column(String(24), nullable=True)  # DEVICE_CEREMONY | DEMO_SIMULATED | LEGACY_SERVER_GENERATED
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     user = relationship("User")
     __table_args__ = (CheckConstraint("slot BETWEEN 1 AND 5", name="ck_trustee_slot"),)
+
+
+class TrusteeEnrollment(Base):
+    """One-time, expiring trustee enrolment invitation (audit P1-1). Only the
+    SHA-256 of the invitation code is stored."""
+
+    __tablename__ = "trustee_enrollments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trustee_id: Mapped[int] = mapped_column(ForeignKey("trustees.id"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+    used_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    key_version: Mapped[int] = mapped_column(Integer)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
 
 
 class Exam(Base):
@@ -159,6 +185,8 @@ class Exam(Base):
     manifest_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
     manifest_sig: Mapped[str | None] = mapped_column(String(128), nullable=True)
     manifest_timestamp: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 1 = legacy (server-recoverable composition escrow, server-only trustee envelopes); 2 = remediated.
+    protocol_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[int] = mapped_column(BigInteger, default=now)
     __table_args__ = (
@@ -174,7 +202,9 @@ class Paper(Base):
     exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), index=True)
     centre_id: Mapped[int] = mapped_column(ForeignKey("centres.id"), index=True)
     paper_code: Mapped[str] = mapped_column(String(32), unique=True)
-    composition_enc: Mapped[str] = mapped_column(Text)  # vault-sealed ordered [(qid, version)]
+    # Vault-sealed ordered [(qid, version)] ONLY between generation and sealing. Erased ("") when the
+    # exam is sealed under protocol v2; the mapping then exists only inside the investigation package.
+    composition_enc: Mapped[str] = mapped_column(Text)
     paper_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     stats_json: Mapped[str] = mapped_column(Text)
     created_at: Mapped[int] = mapped_column(BigInteger, default=now)
@@ -193,6 +223,22 @@ class PackageRow(Base):
     provisioned_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[int] = mapped_column(BigInteger, default=now)
     __table_args__ = (UniqueConstraint("exam_id", "centre_id"),)
+
+
+class InvestigationPackage(Base):
+    """Encrypted question-to-paper mapping + generation evidence (audit P0-2).
+    Opening needs the investigation-office key, the beacon secret for T and the
+    trustee-derived investigation key; none of them is available to the API host before T."""
+
+    __tablename__ = "investigation_packages"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), unique=True)
+    package_json: Mapped[str] = mapped_column(Text)
+    package_hash: Mapped[str] = mapped_column(String(64))
+    signature: Mapped[str] = mapped_column(String(128))  # manifest key over GP-INVPKG-v1 || package_hash
+    # Investigation key sealed to the office public key at release execution (after T only).
+    release_key_sealed: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
 
 
 class TrusteeShare(Base):
@@ -300,7 +346,69 @@ class WatchdogEvent(Base):
     hash: Mapped[str] = mapped_column(String(64))
     signature: Mapped[str] = mapped_column(String(128))
     received_at: Mapped[int] = mapped_column(BigInteger, default=now)
-    __table_args__ = (UniqueConstraint("centre_id", "seq", name="uq_watchdog_seq"),)
+    # Dedicated watchdog device that signed this event (P2-8). NULL only for legacy rows.
+    device_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    __table_args__ = (UniqueConstraint("centre_id", "device_id", "seq", name="uq_watchdog_dev_seq"),)
+
+
+class DeviceSyncConflict(Base):
+    """Evidence preserved when a device submits a log that conflicts with what
+    was already synchronised (fork, sequence reset, restored backup, clone) or
+    re-uses a release-token nonce. Never discarded (audit P2-1)."""
+
+    __tablename__ = "device_sync_conflicts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    centre_id: Mapped[int] = mapped_column(ForeignKey("centres.id"), index=True)
+    stream: Mapped[str] = mapped_column(String(16))  # TERMINAL | WATCHDOG
+    kind: Mapped[str] = mapped_column(String(32))  # FORK | SEQUENCE_RESET | NONCE_REUSE | GAP | BAD_LINK | BAD_SIGNATURE | HASH_MISMATCH
+    seq: Mapped[int] = mapped_column(Integer)
+    existing_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    submitted_event: Mapped[str] = mapped_column(Text)
+    signature_valid: Mapped[bool] = mapped_column(Boolean, default=False)
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[int] = mapped_column(BigInteger, default=now)
+
+
+class AuthChallenge(Base):
+    """Single-use device-authentication challenges, shared by all API workers (audit P2-7)."""
+
+    __tablename__ = "auth_challenges"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    challenge: Mapped[str] = mapped_column(String(64), unique=True)
+    purpose: Mapped[str] = mapped_column(String(32))
+    subject_id: Mapped[int] = mapped_column(Integer)
+    scope: Mapped[str] = mapped_column(String(64), default="")
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+    consumed_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+class RateLimitHit(Base):
+    """Sliding-window rate-limit counters shared by all API workers (audit P2-3/P2-7)."""
+
+    __tablename__ = "rate_limit_hits"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bucket: Mapped[str] = mapped_column(String(160), index=True)
+    at: Mapped[float] = mapped_column(Float, index=True)
+
+
+class WatchdogDevice(Base):
+    """Dedicated hall-watchdog identity, enrolled separately from the centre
+    unlocking key (audit P2-8)."""
+
+    __tablename__ = "watchdog_devices"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    centre_id: Mapped[int] = mapped_column(ForeignKey("centres.id"), index=True)
+    ed25519_pk: Mapped[str] = mapped_column(String(64), unique=True)
+    status: Mapped[str] = mapped_column(String(16), default="ACTIVE")
+    enrolled_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+class SchemaMigration(Base):
+    __tablename__ = "schema_migrations"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    applied_at: Mapped[int] = mapped_column(BigInteger, default=now)
+    note: Mapped[str] = mapped_column(Text, default="")
 
 
 class Case(Base):

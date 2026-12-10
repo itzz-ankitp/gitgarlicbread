@@ -133,7 +133,10 @@ def sms(exam_id: int | None = None, user: User = Depends(ADMIN), db: Session = D
     q = select(SmsOutbox, Centre).join(Centre, Centre.id == SmsOutbox.centre_id).order_by(SmsOutbox.id.desc())
     if exam_id:
         q = q.where(SmsOutbox.exam_id == exam_id)
-    return [{"id": s.id, "centre": c.code, "to": s.to_number, "exam_id": s.exam_id, "body": s.body, "chars": len(s.body), "status": s.status, "at": s.created_at} for s, c in db.execute(q.limit(200)).all()]
+    from ..crypto.protocol import sms_segments
+
+    return [{"id": s.id, "centre": c.code, "to": s.to_number, "exam_id": s.exam_id, "body": s.body, "chars": len(s.body),
+             "segments": sms_segments(s.body), "status": s.status, "at": s.created_at} for s, c in db.execute(q.limit(200)).all()]
 
 
 @router.get("/watchdog")
@@ -147,6 +150,19 @@ def watchdog(centre_id: int | None = None, alerts_only: bool = True, user: User 
         q = q.where(WatchdogEvent.event_type.like("%ALERT%"))
     return [{"centre": c.code, "seq": e.seq, "type": e.event_type, "device_time": e.device_time, "payload": json.loads(e.payload), "hash": e.hash}
             for e, c in db.execute(q.limit(300)).all()]
+
+
+@router.get("/sync-conflicts")
+def sync_conflicts(centre_id: int | None = None, user: User = Depends(require("ADMIN", "INVESTIGATOR")), db: Session = Depends(get_db)):
+    """Preserved evidence of device-state rollback, cloning and token replay (P2-1)."""
+    from ..models import DeviceSyncConflict
+
+    q = select(DeviceSyncConflict, Centre).join(Centre, Centre.id == DeviceSyncConflict.centre_id).order_by(DeviceSyncConflict.id.desc())
+    if centre_id:
+        q = q.where(DeviceSyncConflict.centre_id == centre_id)
+    return [{"id": c.id, "centre": ce.code, "stream": c.stream, "kind": c.kind, "seq": c.seq, "signature_valid": c.signature_valid,
+             "existing_hash": c.existing_hash, "detail": c.detail, "submitted_event": json.loads(c.submitted_event), "at": c.created_at}
+            for c, ce in db.execute(q.limit(500)).all()]
 
 
 # ------------------------------------------------------------------ centres
@@ -209,7 +225,34 @@ def issue_enrollment(cid: int, user: User = Depends(ADMIN), db: Session = Depend
     c.enrollment_expires = now() + 24 * 3600
     audit.record(db, "CREDENTIAL_ENROLLMENT_ISSUED", actor=user, entity_type="centre", entity_id=cid)
     db.commit()
-    return {"enrollment_code": code, "expires_at": c.enrollment_expires, "note": "Deliver out of band. Rotating a credential after an exam is sealed invalidates that centre's sealed package."}
+    return {"enrollment_code": code, "expires_at": c.enrollment_expires, "note": "Deliver out of band. Examinations already sealed for this centre stay bound to the current device key; keep it until they are released."}
+
+
+@router.post("/centres/{cid}/watchdog-enrollment")
+def issue_watchdog_enrollment(cid: int, user: User = Depends(ADMIN), db: Session = Depends(get_db)):
+    """One-time code (24 h) for enrolling a hall watchdog's OWN key for this centre (P2-8)."""
+    from ..security import issue_challenge
+
+    c = db.get(Centre, cid)
+    if not c:
+        raise HTTPException(404, "centre not found")
+    code = issue_challenge(db, "WATCHDOG_ENROLL", c.id, "", 24 * 3600)
+    audit.record(db, "WATCHDOG_ENROLLMENT_ISSUED", actor=user, entity_type="centre", entity_id=cid)
+    db.commit()
+    return {"enrollment_code": code, "centre": c.code}
+
+
+@router.post("/watchdog-devices/{did}/revoke")
+def revoke_watchdog(did: int, user: User = Depends(ADMIN), db: Session = Depends(get_db)):
+    from ..models import WatchdogDevice
+
+    d = db.get(WatchdogDevice, did)
+    if not d:
+        raise HTTPException(404, "watchdog device not found")
+    d.status, d.revoked_at = "REVOKED", now()
+    audit.record(db, "CREDENTIAL_REVOKED", actor=user, entity_type="watchdog", entity_id=did, details={"centre_id": d.centre_id})
+    db.commit()
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ users / trustees
@@ -262,16 +305,61 @@ def set_active(uid: int, req: ActiveReq, user: User = Depends(ADMIN), db: Sessio
 
 @router.get("/trustees")
 def trustees(user: User = Depends(ADMIN), db: Session = Depends(get_db)):
-    return [{"id": t.id, "slot": t.slot, "name": t.user.display_name, "username": t.user.username, "status": t.status, "ed25519_pk": t.ed25519_pk, "x25519_pk": t.x25519_pk}
+    return [{"id": t.id, "slot": t.slot, "name": t.user.display_name, "username": t.user.username, "status": t.status, "ed25519_pk": t.ed25519_pk or None,
+             "x25519_pk": t.x25519_pk or None, "key_version": t.key_version, "enrolled_at": t.enrolled_at, "enrollment_method": t.enrollment_method}
             for t in db.execute(select(Trustee).order_by(Trustee.slot)).scalars()]
+
+
+class TrusteeCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-z0-9_.\-]+$")
+    display_name: str = Field(min_length=1, max_length=128)
+    slot: int = Field(ge=1, le=5)
+    password: str = Field(min_length=12, max_length=256)
+
+
+@router.post("/trustees")
+def create_trustee(req: TrusteeCreate, user: User = Depends(ADMIN), db: Session = Depends(get_db)):
+    """Create a trustee account in a free slot. The trustee has NO keys until they
+    complete the device enrolment ceremony with the one-time invitation returned here."""
+    from ..services import trustees as tsvc
+
+    if db.execute(select(User).where(User.username == req.username)).scalar_one_or_none():
+        raise HTTPException(409, "username taken")
+    if db.execute(select(Trustee).where(Trustee.slot == req.slot)).scalar_one_or_none():
+        raise HTTPException(409, "trustee slot already assigned")
+    u = User(username=req.username, display_name=req.display_name, role="TRUSTEE", password_hash=hash_password(req.password))
+    db.add(u)
+    db.flush()
+    t = Trustee(user_id=u.id, slot=req.slot, ed25519_pk="", x25519_pk="", status="PENDING", key_version=0)
+    db.add(t)
+    db.flush()
+    audit.record(db, "USER_CREATED", actor=user, entity_type="user", entity_id=u.id, details={"username": u.username, "role": "TRUSTEE", "slot": req.slot})
+    code, inv = tsvc.issue_invitation(db, user, t)
+    db.commit()
+    return {"trustee_id": t.id, "slot": t.slot, "invitation_code": code, "expires_at": inv.expires_at, "key_version": inv.key_version}
+
+
+@router.post("/trustees/{tid}/enrollment")
+def trustee_invitation(tid: int, user: User = Depends(ADMIN), db: Session = Depends(get_db)):
+    """Issue a one-time enrolment (or re-enrolment / key rotation) invitation. Deliver out of band."""
+    from ..services import trustees as tsvc
+
+    t = db.get(Trustee, tid)
+    if not t:
+        raise HTTPException(404, "trustee not found")
+    code, inv = tsvc.issue_invitation(db, user, t)
+    db.commit()
+    return {"invitation_code": code, "expires_at": inv.expires_at, "key_version": inv.key_version,
+            "note": "Single use. The trustee device generates its own keys; examinations already sealed stay pinned to the previous key."}
 
 
 @router.post("/trustees/{tid}/revoke")
 def revoke_trustee(tid: int, user: User = Depends(ADMIN), db: Session = Depends(get_db)):
+    from ..services import trustees as tsvc
+
     t = db.get(Trustee, tid)
     if not t:
         raise HTTPException(404, "trustee not found")
-    t.status = "REVOKED"
-    audit.record(db, "CREDENTIAL_REVOKED", actor=user, entity_type="trustee", entity_id=tid, details={"slot": t.slot})
+    tsvc.revoke(db, user, t)
     db.commit()
     return {"ok": True}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from .crypto.primitives import aead_decrypt, aead_encrypt, b64d, b64e, canonical_json, hkdf
+from .crypto.primitives import CryptoError, aead_decrypt, aead_encrypt, b64d, b64e, canonical_json, hkdf
 from .keystore import get_keystore
 
 
@@ -18,6 +18,10 @@ def seal_json(context: str, obj) -> str:
 
 
 def open_json(context: str, blob: str):
-    v, n, c = blob.split(".")
-    assert v == "v1"
+    try:
+        v, n, c = blob.split(".")
+    except ValueError as e:
+        raise CryptoError("malformed vault blob") from e
+    if v != "v1":
+        raise CryptoError(f"unsupported vault blob version {v!r}")
     return json.loads(aead_decrypt(_key(context), b64d(n), b64d(c), aad=context.encode()))

@@ -62,5 +62,7 @@ def db_session():
 
 def init_db():
     from . import models  # noqa: F401
+    from .migrations import run_migrations
 
     Base.metadata.create_all(get_engine())
+    run_migrations(get_engine())

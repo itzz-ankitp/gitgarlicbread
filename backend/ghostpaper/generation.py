@@ -316,3 +316,81 @@ def generate_exam(items: list[Item], centre_keys: list, seed: int, cfg: GenConfi
     if not report["valid"]:
         raise GenerationError("; ".join(report["errors"][:5]))
     return bank, papers, report
+
+
+# ---------------------------------------------------------------------------
+# Calibration uncertainty (audit P2-4). The hard constraint above uses the
+# NOMINAL difficulties. This analysis asks how large the spread could really be
+# given each item's difficulty standard error. Missing calibration data is never
+# treated as precise: a conservative default SE is applied per status.
+DEFAULT_SE = {"CALIBRATED": None, "SYNTHETIC": 0.15, "PROVISIONAL": 0.35, "UNCALIBRATED": 0.5}
+
+
+def effective_se(status: str | None, se: float | None) -> tuple[float, bool]:
+    """(se to use, imputed?)  An explicit SE is used only when present; otherwise the
+    status default (UNCALIBRATED when unknown). CALIBRATED without an SE is inconsistent
+    and is treated as UNCALIBRATED."""
+    st = status or "UNCALIBRATED"
+    if se is not None and se > 0:
+        return float(se), False
+    d = DEFAULT_SE.get(st) or DEFAULT_SE["UNCALIBRATED"]
+    return d, True
+
+
+def uncertainty_analysis(bank: "Bank", papers: list[list[int]], se: np.ndarray, statuses: list[str], imputed: np.ndarray,
+                         n_draws: int = 200, seed: int = 0, limit: float = 0.5) -> dict:
+    """First-order (delta-method) and Monte Carlo analysis of the expected-score spread
+    when true difficulty b_i ~ N(b_hat_i, SE_i^2) independently.
+
+    First order:  Var(E_p(theta)) ~= sum_i [P_i (1 - P_i)]^2 SE_i^2
+    Monte Carlo:  draw b, recompute every paper's E_p(theta), take max - min per theta."""
+    k = len(papers)
+    M = np.zeros((k, len(bank.qids)), dtype=np.float32)
+    for j, p in enumerate(papers):
+        M[j, p] = 1.0
+    used = M.sum(axis=0) > 0
+    first = {}
+    for t_i, th in enumerate(THETAS):
+        P = p_correct(th, bank.b)
+        w = (P * (1 - P)) ** 2 * se ** 2
+        var = M @ w
+        E = M @ P
+        sd = np.sqrt(var)
+        hi, lo = int(E.argmax()), int(E.argmin())
+        # conservative: treat the two extreme papers as independent (shared items would only reduce this)
+        ub = float(E[hi] - E[lo] + 1.645 * math.sqrt(var[hi] + var[lo]))
+        first[f"{th:+.0f}"] = {"nominal_spread": float(E[hi] - E[lo]), "max_paper_sd": float(sd.max()), "spread_upper_95": ub}
+    rng = np.random.default_rng(seed)
+    spreads = np.zeros((n_draws, len(THETAS)))
+    for d in range(n_draws):
+        b = bank.b + rng.normal(0.0, 1.0, size=len(bank.b)) * se
+        for t_i, th in enumerate(THETAS):
+            E = M @ p_correct(th, b)
+            spreads[d, t_i] = E.max() - E.min()
+    worst = spreads.max(axis=1)
+    counts = {}
+    for st, u in zip(statuses, used):
+        if u:
+            counts[st] = counts.get(st, 0) + 1
+    n_used = int(used.sum())
+    calibrated = counts.get("CALIBRATED", 0)
+    imputed_used = int((imputed & used).sum())
+    mc = {
+        "draws": n_draws,
+        "mean_max_spread": float(worst.mean()),
+        "p95_max_spread": float(np.percentile(worst, 95)),
+        "max_max_spread": float(worst.max()),
+        "prob_exceeds_limit": float((worst > limit).mean()),
+        "per_theta_p95": {f"{th:+.0f}": float(np.percentile(spreads[:, i], 95)) for i, th in enumerate(THETAS)},
+    }
+    assured = calibrated == n_used and imputed_used == 0 and mc["p95_max_spread"] <= limit
+    return {
+        "model": "b_i ~ N(b_hat_i, SE_i^2), independent; first-order delta method + Monte Carlo",
+        "first_order": first,
+        "monte_carlo": mc,
+        "calibration_coverage": {"items_used": n_used, "by_status": counts, "calibrated": calibrated, "synthetic": counts.get("SYNTHETIC", 0),
+                                 "se_imputed": imputed_used, "calibrated_fraction": calibrated / n_used if n_used else 0.0},
+        "fairness_assurance": "CALIBRATED_95" if assured else ("NOMINAL_ONLY_SYNTHETIC" if counts.get("SYNTHETIC", 0) == n_used else "NOMINAL_ONLY"),
+        "note": "The 0.5 hard constraint is enforced on nominal difficulties. Assurance under uncertainty requires every used item to be "
+                "CALIBRATED with a measured SE and the 95th-percentile spread to stay within the limit.",
+    }

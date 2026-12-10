@@ -9,8 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit
-from ..attribution.simulate import make_leak
-from ..config import get_settings
 from ..crypto.primitives import b64d, ed25519_verify
 from ..db import get_db
 from ..keystore import get_keystore
@@ -109,28 +107,12 @@ class SimReq(BaseModel):
 
 @router.post("/cases/{cid}/simulate")
 def simulate(cid: int, req: SimReq, user: User = Depends(INV), db: Session = Depends(get_db)):
-    """DEMONSTRATION ONLY: synthesise a leak per the PS1 adversary model and
-    file it as evidence (clearly labelled as simulated)."""
-    if not get_settings().demo_mode:
-        raise HTTPException(403, "simulation disabled outside demo mode")
+    """DEMONSTRATION ONLY (disabled outside demo mode): synthesise a leak from a
+    RELEASED examination and file it as clearly labelled simulated evidence.
+    Sealed / pre-release examinations are refused by the service layer."""
     c = _case(db, cid)
     exam = get_exam(db, req.exam_id)
-    corpus = inv.build_corpus(db, exam)
-    import random
-
-    r = random.Random(req.seed)
-    k = r.randrange(len(corpus.papers))
-    kw = {
-        "single": dict(paper_idxs=[k], n=90),
-        "partial": dict(paper_idxs=[k], n=25, ocr=0.03),
-        "edited": dict(paper_idxs=[k], n=40, edit_frac=0.1, decoy_frac=0.15),
-        "mixed": dict(paper_idxs=r.sample(range(len(corpus.papers)), 3), n=60, edit_frac=0.1, decoy_frac=0.2, reorder=True),
-        "setter": dict(setter=r.choice(sorted({d.setter for d in corpus.docs})), n=30),
-        "fabricated": dict(n=0, fabricated=30),
-    }[req.scenario]
-    text, truth = make_leak(corpus, seed=req.seed, **kw)
-    ev = inv.store_evidence(db, user, c, f"simulated-{req.scenario}.txt", "text/plain", text.encode(), f"SIMULATED LEAK ({req.scenario}) - ground truth withheld from analysis")
-    audit.record(db, "EVIDENCE_SIMULATED", actor=user, entity_type="evidence", entity_id=ev.id, details={"scenario": req.scenario, "truth": truth})
+    ev, truth = inv.simulate_leak(db, user, c, exam, req.scenario, req.seed)
     db.commit()
     return {**_ev_view(ev), "ground_truth": truth}
 
@@ -198,4 +180,8 @@ def reproduce(aid: int, user: User = Depends(INV), db: Session = Depends(get_db)
 
 @router.get("/exams")
 def exams(user: User = Depends(INV), db: Session = Depends(get_db)):
-    return [{"id": e.id, "code": e.code, "title": e.title, "status": e.status} for e in db.execute(select(Exam).where(Exam.status.in_(["SEALED", "RELEASED"]))).scalars()]
+    """Examinations a case can be opened against. Only RELEASED examinations can be
+    analysed; sealed ones are listed so evidence can be preserved before T."""
+    return [{"id": e.id, "code": e.code, "title": e.title, "status": e.status, "release_epoch": e.release_epoch,
+             "analysable": e.status == "RELEASED", "legacy_protocol": (e.protocol_version or 1) < 2}
+            for e in db.execute(select(Exam).where(Exam.status.in_(["SEALED", "RELEASED"]))).scalars()]

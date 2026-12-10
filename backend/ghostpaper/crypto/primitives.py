@@ -159,3 +159,38 @@ def open_sealed(recipient_sk: bytes, blob: bytes, label: bytes) -> bytes:
     shared = x25519(recipient_sk, eph_pk)
     key = hkdf(shared, salt=eph_pk + x25519_public(recipient_sk), info=SEAL_INFO + b"|" + label)
     return aead_decrypt(key, nonce, ct, aad=label)
+
+
+# ---------------------------------------------------------------- Two-condition sealed box (v2)
+# Used for trustee key-share envelopes. The envelope key needs BOTH the release
+# server's X25519 secret AND the time-beacon secret for epoch T, so the release
+# server alone cannot open trustee shares before T (audit finding P1-2).
+# There is deliberately no fallback to the single-recipient `seal` above.
+SEAL2_VERSION = 2
+SEAL2_INFO = b"ghostpaper/seal2/v1"
+
+
+def _seal2_key(ikm: bytes, eph_pk: bytes, rs_pk: bytes, time_pk: bytes, context: bytes) -> bytes:
+    return hkdf(ikm, salt=sha256(eph_pk, rs_pk, time_pk), info=SEAL2_INFO + b"|" + sha256(context))
+
+
+def seal2(rs_pk: bytes, time_pk: bytes, plaintext: bytes, context: bytes) -> bytes:
+    """Output: 0x02 || eph_pk(32) || nonce(12) || ciphertext+tag.
+    `context` (canonical bytes binding exam, request, slot, epoch, manifest) is
+    authenticated as AES-GCM associated data and mixed into the HKDF info."""
+    eph = DHKey.generate()
+    ikm = eph.exchange(rs_pk) + eph.exchange(time_pk)
+    key = _seal2_key(ikm, eph.public, rs_pk, time_pk, context)
+    nonce, ct = aead_encrypt(key, plaintext, aad=bytes([SEAL2_VERSION]) + context)
+    return bytes([SEAL2_VERSION]) + eph.public + nonce + ct
+
+
+def open_sealed2(rs_sk: bytes, time_sk: bytes, blob: bytes, context: bytes) -> bytes:
+    if len(blob) < 1 + 32 + 12 + 16:
+        raise CryptoError("sealed envelope too short")
+    if blob[0] != SEAL2_VERSION:
+        raise CryptoError("unsupported envelope version (v2 two-condition envelope required)")
+    eph_pk, nonce, ct = blob[1:33], blob[33:45], blob[45:]
+    ikm = x25519(rs_sk, eph_pk) + x25519(time_sk, eph_pk)
+    key = _seal2_key(ikm, eph_pk, x25519_public(rs_sk), x25519_public(time_sk), context)
+    return aead_decrypt(key, nonce, ct, aad=bytes([SEAL2_VERSION]) + context)

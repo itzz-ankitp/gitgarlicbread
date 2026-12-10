@@ -21,7 +21,8 @@ def split_secret(secret: bytes, k: int = THRESHOLD, n: int = TRUSTEES) -> list[t
     b = Shamir.split(k, n, secret[16:])
     out = []
     for (ia, sa), (ib, sb) in zip(a, b):
-        assert ia == ib
+        if ia != ib:
+            raise CryptoError("share index mismatch between secret halves")
         out.append((ia, sa + sb))
     return out
 

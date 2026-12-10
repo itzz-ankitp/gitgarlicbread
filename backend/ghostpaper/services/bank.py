@@ -49,6 +49,8 @@ def question_view(db: Session, q: Question, include_body: bool = True, version: 
         "approved_version": q.approved_version,
         "difficulty_b": q.difficulty_b,
         "difficulty_label": q.difficulty_label,
+        "difficulty_se": q.difficulty_se,
+        "calibration_status": q.calibration_status or "UNCALIBRATED",
         "updated_at": q.updated_at,
     }
     if include_body:

@@ -346,5 +346,6 @@ def build_bank(seed: int = 14_2026):
                     "b": round(b, 3),
                 })
                 made += 1
-    assert len(out) == 3000
+    if len(out) != 3000:
+        raise RuntimeError(f"synthetic bank must have 3000 items, got {len(out)}")
     return out

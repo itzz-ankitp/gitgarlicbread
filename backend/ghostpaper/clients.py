@@ -25,10 +25,10 @@ from .crypto.primitives import (
     canonical_json,
     ed25519_verify,
     open_sealed,
-    seal,
+    seal2,
     sha256_hex,
 )
-from .crypto.protocol import TOKEN_SIG_DOMAIN, Package, ReleaseToken, UnlockError, manifest_leaf, manifest_signing_bytes, unlock_package
+from .crypto.protocol import TOKEN_SIG_DOMAIN, Package, ReleaseToken, UnlockError, manifest_leaf, manifest_signing_bytes, reshare_context, unlock_package
 
 
 # ------------------------------------------------------------------ trustee
@@ -37,20 +37,39 @@ def new_keyfile(kind: str, ident: str) -> dict:
     return {"kind": kind, "id": ident, "ed25519_sk": b64e(ed.sk), "ed25519_pk": b64e(ed.public), "x25519_sk": b64e(x.sk), "x25519_pk": b64e(x.public)}
 
 
+def trustee_device_enroll(invitation_code: str, slot: int, username: str, key_version: int) -> tuple[dict, dict]:
+    """Runs ON THE TRUSTEE DEVICE: generate keys locally and build the signed
+    enrolment request. Returns (private keyfile kept on device, request for the server)."""
+    from .services.trustees import enrollment_statement
+
+    kf = new_keyfile("trustee", username)
+    kf["slot"] = slot
+    kf["key_version"] = key_version
+    msg = enrollment_statement(invitation_code, slot, username, kf["ed25519_pk"], kf["x25519_pk"], key_version)
+    sig = SigningKey(b64d(kf["ed25519_sk"])).sign(msg.encode())
+    req = {"invitation_code": invitation_code, "ed25519_pk": kf["ed25519_pk"], "x25519_pk": kf["x25519_pk"], "key_version": key_version,
+           "message": msg, "signature": b64e(sig)}
+    return kf, req
+
+
 def trustee_approve(keyfile: dict, ctx: dict, decision: str, issued_at: int) -> dict:
-    """ctx is what GET /api/trustee/requests returns for one request."""
+    """ctx is what GET /api/trustee/requests returns for one request. The share is
+    re-sealed with the two-condition envelope: release server key AND the time
+    beacon's public key for epoch T (P1-2)."""
     slot = ctx["trustee_slot"]
     resealed = None
     rs_hash = ""
     if decision == "APPROVE":
         share = open_sealed(b64d(keyfile["x25519_sk"]), b64d(ctx["sealed_share"]), f"gp-share|exam:{ctx['exam_id']}|slot:{slot}".encode())
-        blob = seal(b64d(ctx["rs_x_pk"]), share, f"gp-reshare|exam:{ctx['exam_id']}|request:{ctx['request_id']}|slot:{slot}".encode())
+        context = reshare_context(exam_id=ctx["exam_id"], request_id=ctx["request_id"], request_nonce=ctx["request_nonce"], epoch=ctx["epoch"],
+                                  manifest_root=ctx["manifest_root"], slot=slot, trustee_pk=keyfile["ed25519_pk"])
+        blob = seal2(b64d(ctx["rs_x_pk"]), b64d(ctx["time_pk"]), share, context)
         resealed = b64e(blob)
         rs_hash = sha256_hex(blob)
     stmt = {
-        "domain": "GP-APPROVAL-v1", "exam_id": ctx["exam_id"], "exam_code": ctx["exam_code"], "request_id": ctx["request_id"],
+        "domain": "GP-APPROVAL-v2", "exam_id": ctx["exam_id"], "exam_code": ctx["exam_code"], "request_id": ctx["request_id"],
         "request_nonce": ctx["request_nonce"], "epoch": ctx["epoch"], "manifest_root": ctx["manifest_root"], "trustee_slot": slot,
-        "decision": decision, "issued_at": issued_at, "resealed_share_sha256": rs_hash,
+        "decision": decision, "issued_at": issued_at, "resealed_share_sha256": rs_hash, "share_envelope": "GP-SEAL2-v1",
     }
     message = canonical_json(stmt).decode()
     sig = SigningKey(b64d(keyfile["ed25519_sk"])).sign(message.encode())

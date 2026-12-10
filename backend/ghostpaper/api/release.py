@@ -3,9 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import secrets
-import threading
-import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -13,13 +10,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit
-from ..crypto.primitives import b64d, b64e, ed25519_verify
+from ..crypto.primitives import b64d, b64e, canonical_json, ed25519_verify
 from ..db import get_db
 from ..keystore import get_keystore
 from ..models import Centre, Exam, PackageRow, ReleaseRequest, ReleaseTokenRow, Trustee, TrusteeApproval, TrusteeShare, User, now
-from ..security import client_ip, require, token_limiter
+from ..security import client_ip, consume_challenge, issue_challenge, require, token_limiter
 from ..services import exams as svc
-from .common import centre_of, get_exam
+from .common import centre_of, get_exam, key_in_use
 
 router = APIRouter(prefix="/api", tags=["release"])
 TRUSTEE = require("TRUSTEE")
@@ -32,6 +29,13 @@ def _trustee(db: Session, user: User) -> Trustee:
     if not t:
         raise HTTPException(403, "not a registered trustee")
     return t
+
+
+@router.get("/trustee/me")
+def trustee_me(user: User = Depends(TRUSTEE), db: Session = Depends(get_db)):
+    from ..services import trustees as tsvc
+
+    return {"username": user.username, **tsvc.status_view(_trustee(db, user))}
 
 
 @router.get("/trustee/requests")
@@ -52,6 +56,8 @@ def trustee_requests(user: User = Depends(TRUSTEE), db: Session = Depends(get_db
             "exam_id": exam.id, "exam_code": exam.code, "exam_title": exam.title, "exam_status": exam.status, "epoch": exam.release_epoch,
             "manifest_root": exam.manifest_root, "manifest_size": exam.manifest_size, "manifest_verification": svc.verify_manifest(exam),
             "trustee_slot": t.slot, "sealed_share": share.sealed_share if share else None, "rs_x_pk": s["rs_x_pk"],
+            "time_pk": s["time_pk"], "trustee_pk": next((x["ed25519_pk"] for x in s["trustees"] if x["slot"] == t.slot), None),
+            "protocol": exam.protocol_version or 1,
             "my_decision": mine.decision if mine else None, "valid_approvals": st["valid_approvals"], "threshold": st["threshold"],
             "approvals": st["approvals"], "server_time": now(),
         })
@@ -83,8 +89,7 @@ def history(user: User = Depends(TRUSTEE), db: Session = Depends(get_db)):
 
 
 # ------------------------------------------------------------------ centre
-_challenges: dict[str, tuple[int, int, float]] = {}  # challenge -> (centre_id, exam_id, expiry)
-_clock = threading.Lock()
+CHALLENGE_TTL_S = 120
 
 
 @router.get("/centre/me")
@@ -118,12 +123,8 @@ def verify(exam_id: int, user: User = Depends(CENTRE), db: Session = Depends(get
 @router.get("/centre/challenge")
 def challenge(exam_id: int, user: User = Depends(CENTRE), db: Session = Depends(get_db)):
     c = centre_of(db, user)
-    ch = secrets.token_hex(16)
-    with _clock:
-        t = time.time()
-        for k in [k for k, v in _challenges.items() if v[2] < t]:
-            _challenges.pop(k, None)
-        _challenges[ch] = (c.id, exam_id, t + 120)
+    ch = issue_challenge(db, "CENTRE_TOKEN", c.id, str(exam_id), CHALLENGE_TTL_S)
+    db.commit()
     return {"challenge": ch, "message": f"GP-CENTRE-AUTH-v1|{exam_id}|{c.id}|{ch}"}
 
 
@@ -138,11 +139,9 @@ def token(exam_id: int, req: TokenReq, request: Request, user: User = Depends(CE
     possession of the centre device key via a one-time challenge, (c) an
     executed 3-of-5 release after T."""
     c = centre_of(db, user)
-    if not token_limiter.check(f"{c.id}|{client_ip(request)}"):
+    if not token_limiter.check(f"{c.id}|{client_ip(request)}", db):
         raise HTTPException(429, "rate limited")
-    with _clock:
-        entry = _challenges.pop(req.challenge, None)  # single use -> replay-proof
-    if not entry or entry[0] != c.id or entry[1] != exam_id or entry[2] < time.time():
+    if not consume_challenge(db, req.challenge, "CENTRE_TOKEN", c.id, str(exam_id)):  # atomic single use -> replay-proof
         audit.record(db, "TOKEN_REQUEST", actor=user, entity_type="centre", entity_id=c.id, outcome="REJECTED", details={"reason": "invalid or replayed challenge"})
         db.commit()
         raise HTTPException(401, "invalid, expired or replayed challenge")
@@ -172,21 +171,72 @@ def sync(req: SyncReq, user: User = Depends(CENTRE), db: Session = Depends(get_d
     return r
 
 
+class WatchdogSyncReq(BaseModel):
+    device_pk: str = Field(min_length=43, max_length=43)
+    events: list[dict] = Field(max_length=2000)
+
+
 @router.post("/centre/watchdog/sync")
-def watchdog_sync(req: SyncReq, user: User = Depends(CENTRE), db: Session = Depends(get_db)):
-    """Hall watchdog events (RF / Wi-Fi / Bluetooth alerts), signed with the centre device key."""
-    from ..models import WatchdogEvent
+def watchdog_sync(req: WatchdogSyncReq, user: User = Depends(CENTRE), db: Session = Depends(get_db)):
+    """Hall watchdog events, signed with a DEDICATED, separately enrolled watchdog key (P2-8).
+    The centre's paper-unlocking key is never accepted here."""
+    from ..models import WatchdogDevice, WatchdogEvent
 
     c = centre_of(db, user)
-    r = svc.sync_centre_events(db, c, user, req.events, model=WatchdogEvent, domain=b"GP-WATCHDOG-EVT-v1", audit_type="WATCHDOG_SYNC")
+    dev = db.execute(select(WatchdogDevice).where(WatchdogDevice.centre_id == c.id, WatchdogDevice.ed25519_pk == req.device_pk,
+                                                  WatchdogDevice.status == "ACTIVE")).scalar_one_or_none()
+    if dev is None:
+        audit.record(db, "WATCHDOG_SYNC", actor=user, entity_type="centre", entity_id=c.id, outcome="REJECTED", details={"reason": "unknown or revoked watchdog device"})
+        db.commit()
+        raise HTTPException(403, "watchdog device is not enrolled for this centre (centre unlocking keys are not accepted)")
+    r = svc.sync_centre_events(db, c, user, req.events, model=WatchdogEvent, domain=b"GP-WATCHDOG-EVT-v1", audit_type="WATCHDOG_SYNC",
+                               pk_b64=dev.ed25519_pk, stream="WATCHDOG", scope={"device_id": dev.id})
     db.commit()
     return r
+
+
+class WatchdogEnrollReq(BaseModel):
+    enrollment_code: str = Field(min_length=32, max_length=32)
+    ed25519_pk: str = Field(min_length=43, max_length=43)
+    signature: str = Field(min_length=80, max_length=100)
+
+
+def watchdog_enrollment_statement(centre_code: str, code: str, ed_pk: str) -> bytes:
+    return canonical_json({"domain": "GP-WATCHDOG-ENROLL-v1", "centre": centre_code, "enrollment_code_sha256": hashlib.sha256(code.strip().encode()).hexdigest(), "ed25519_pk": ed_pk})
+
+
+@router.post("/centre/watchdog/enroll")
+def watchdog_enroll(req: WatchdogEnrollReq, user: User = Depends(CENTRE), db: Session = Depends(get_db)):
+    from ..models import WatchdogDevice
+
+    c = centre_of(db, user)
+    if not ed25519_verify(b64d(req.ed25519_pk), watchdog_enrollment_statement(c.code, req.enrollment_code, req.ed25519_pk), b64d(req.signature)):
+        raise HTTPException(403, "proof of possession of the watchdog key failed")
+    if key_in_use(db, req.ed25519_pk, req.ed25519_pk) or db.execute(select(WatchdogDevice).where(WatchdogDevice.ed25519_pk == req.ed25519_pk)).first():
+        raise HTTPException(409, "key already registered to another credential")
+    if not consume_challenge(db, req.enrollment_code, "WATCHDOG_ENROLL", c.id, ""):
+        audit.record(db, "WATCHDOG_DEVICE_ENROLLED", actor=user, entity_type="centre", entity_id=c.id, outcome="REJECTED", details={"reason": "invalid, expired or used code"})
+        db.commit()
+        raise HTTPException(403, "invalid, expired or already used watchdog enrolment code")
+    dev = WatchdogDevice(centre_id=c.id, ed25519_pk=req.ed25519_pk)
+    db.add(dev)
+    db.flush()
+    audit.record(db, "WATCHDOG_DEVICE_ENROLLED", actor=user, entity_type="centre", entity_id=c.id, details={"device_id": dev.id, "ed25519_pk": req.ed25519_pk})
+    db.commit()
+    return {"ok": True, "device_id": dev.id}
 
 
 class EnrollReq(BaseModel):
     enrollment_code: str = Field(min_length=19, max_length=19)
     ed25519_pk: str = Field(min_length=43, max_length=43)
     x25519_pk: str = Field(min_length=43, max_length=43)
+    # Ed25519 signature over centre_enrollment_message(...) - proof of possession of the new device key
+    signature: str = Field(min_length=80, max_length=100)
+
+
+def centre_enrollment_message(centre_id: int, code: str, ed_pk: str, x_pk: str) -> bytes:
+    return canonical_json({"domain": "GP-CENTRE-ENROLL-v1", "centre_id": centre_id, "enrollment_code_sha256": hashlib.sha256(code.upper().encode()).hexdigest(),
+                           "ed25519_pk": ed_pk, "x25519_pk": x_pk})
 
 
 @router.post("/centre/enroll")
@@ -199,9 +249,36 @@ def enroll(req: EnrollReq, user: User = Depends(CENTRE), db: Session = Depends(g
         raise HTTPException(403, "invalid or expired enrolment code")
     if len(b64d(req.ed25519_pk)) != 32 or len(b64d(req.x25519_pk)) != 32:
         raise HTTPException(400, "malformed public keys")
+    if not ed25519_verify(b64d(req.ed25519_pk), centre_enrollment_message(c.id, req.enrollment_code, req.ed25519_pk, req.x25519_pk), b64d(req.signature)):
+        audit.record(db, "CREDENTIAL_ENROLLMENT", actor=user, entity_type="centre", entity_id=c.id, outcome="REJECTED", details={"reason": "proof of possession failed"})
+        db.commit()
+        raise HTTPException(403, "proof of possession of the new device key failed")
+    if key_in_use(db, req.ed25519_pk, req.x25519_pk):
+        raise HTTPException(409, "public key already registered to another credential")
     c.ed25519_pk, c.x25519_pk = req.ed25519_pk, req.x25519_pk
     c.enrollment_hash = c.enrollment_expires = None
     c.credential_issued_at, c.status = now(), "ACTIVE"
     audit.record(db, "CREDENTIAL_ENROLLMENT", actor=user, entity_type="centre", entity_id=c.id, details={"ed25519_pk": req.ed25519_pk, "x25519_pk": req.x25519_pk})
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "note": "Examinations already sealed for this centre remain bound to the previous device key; keep that key until they are released."}
+
+
+# ------------------------------------------------------------------ trustee device enrolment (P1-1)
+class TrusteeEnrollReq(BaseModel):
+    invitation_code: str = Field(min_length=20, max_length=80)
+    ed25519_pk: str = Field(min_length=43, max_length=43)
+    x25519_pk: str = Field(min_length=43, max_length=43)
+    key_version: int = Field(ge=1, le=10_000)
+    message: str = Field(max_length=2000)
+    signature: str = Field(min_length=80, max_length=100)
+
+
+@router.post("/trustee/enroll")
+def trustee_enroll(req: TrusteeEnrollReq, user: User = Depends(TRUSTEE), db: Session = Depends(get_db)):
+    """The trustee device generated both key pairs locally; only public keys and a
+    proof-of-possession signature reach the server."""
+    from ..services import trustees as tsvc
+
+    t = tsvc.complete_enrollment(db, user, req.invitation_code, req.ed25519_pk, req.x25519_pk, req.key_version, req.message, req.signature)
+    db.commit()
+    return {"ok": True, "slot": t.slot, "key_version": t.key_version, "status": t.status}
