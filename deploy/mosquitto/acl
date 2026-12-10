@@ -1,0 +1,5 @@
+# bridge reads all device topics; edge agents may only publish
+user ghostpaper-bridge
+topic read ghostpaper/devices/+/events
+user gp-edge
+topic write ghostpaper/devices/+/events

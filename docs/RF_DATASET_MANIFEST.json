@@ -1,0 +1,23 @@
+{
+  "format": "gp-rf-dataset/1",
+  "records": 1039,
+  "sessions": 24,
+  "devices": [
+    "D0",
+    "D1",
+    "D2",
+    "D3"
+  ],
+  "locations": [
+    "L0-lab",
+    "L1-hall",
+    "L2-urban-centre"
+  ],
+  "dwell_s": 0.005,
+  "sample_rate": 20000000.0,
+  "seed": 2026,
+  "iq_files": 0,
+  "processing_version": "gp-rf-dsp/1.0",
+  "source_mode": "SIMULATED",
+  "sha256": "0879b0c9c56357b7552e763ec38710d60118147d3e4da1ef2db11b7f818864ea"
+}

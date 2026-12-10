@@ -26,6 +26,7 @@ KEY_PURPOSES = {
     "manifest_sign": "ed25519",  # signs assignment manifests
     "audit_sign": "ed25519",  # signs audit checkpoints
     "attribution_sign": "ed25519",  # signs attribution reports
+    "custody_sign": "ed25519",  # signs page-serial provenance associations (cyber-physical custody)
     "vault_kek": "aes256",  # envelope encryption of confidential DB fields
 }
 
