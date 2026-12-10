@@ -96,7 +96,9 @@ class Coverage:
         bands = {b: {"tiles": n_tiles[b], "observed_fraction": round(per_band[b] / n_tiles[b] / elapsed, 4)} for b in n_tiles}
         return {"elapsed_s": round(elapsed, 3), "tiles": len(self.plan.tiles()), "planned_revisit_s": round(self.plan.revisit_s(), 4),
                 "planned_duty_per_tile": round(self.plan.duty_per_tile(), 4), "bands": bands, "gap_s": round(self.gap_s, 3),
-                "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval."}
+                "note": "Sweeping is not continuous coverage: each tile is unobserved for the remainder of every revisit interval. "
+                        "Tile order is shuffled each sweep and dwell timing is jittered so periodic emitters cannot stay phase-locked "
+                        "to the gaps (anti-strobing); short or rare emissions can still be missed."}
 
     def missed_opportunities(self, emitters, t0: float, t1: float) -> list[dict]:
         """Ground-truth check (simulation only): activity bursts that fell entirely into unobserved time."""

@@ -297,3 +297,18 @@ def test_a100_retune_flushes_stale_samples_hardware():  # pragma: no cover - req
         assert all(abs(v[0] - v[1]) < 6 for v in floors.values())  # repeatable per frequency
     finally:
         sdr.close()
+
+
+@pytest.mark.parametrize("start", [0.0, 0.425, 1.0, 0.207, 0.333])
+def test_periodic_emitter_cannot_hide_in_sweep_strobing(start):
+    """Regression: a 10 ms-period OOK emitter whose period divides the 0.400 s revisit was invisible at some
+    start phases with a strictly periodic sweep. With shuffled order + jitter it is found at every phase."""
+    from ghostpaper.cps.service import HALL_ALLOW, HALL_ENV, INJECTABLE
+
+    sdr = SimulatedSDR(seed=3, emitters=list(HALL_ENV))
+    s = RFSentinel(sdr, DeviceIdentity("t", "SDR", "SIMULATED"), SweepPlan(), allowlist=list(HALL_ALLOW), summary_every=0, capture_iq=False)
+    s.start()
+    sdr.emitters.append(Emitter(**{**INJECTABLE["keyfob-433"].__dict__, "start_s": start}))
+    for _ in range(16 * 12):
+        s.step()
+    assert any(abs(e.payload["detection"]["centre_hz"] - 433.92e6) < 100e3 for e in s.drain() if e.event_type == "RF_DETECTION")

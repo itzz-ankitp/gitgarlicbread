@@ -20,7 +20,7 @@ from .schema import DeviceEvent
 
 class EdgeAgent:
     def __init__(self, identity: DeviceIdentity, buffer_path: Path | str, transport: NetworkAdapter, *, max_rows: int = 100_000,
-                 batch: int = 200, clock=time.time):
+                 batch: int = 200, clock=time.time, heartbeat_s: float = 30.0):
         self.id = identity
         self.transport = transport
         self.max_rows, self.batch, self.clock = max_rows, batch, clock
@@ -33,6 +33,8 @@ class EdgeAgent:
         self.delivered = 0
         self.attempts = 0
         self.last_results: list[dict] = []
+        self.heartbeat_s = heartbeat_s
+        self.last_heartbeat: float | None = None
 
     def pending(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
@@ -48,6 +50,12 @@ class EdgeAgent:
 
     def flush(self) -> dict:
         """Deliver buffered events in device order. Stops at the first failure (kept for retry)."""
+        now = self.clock()
+        if self.heartbeat_s and (self.last_heartbeat is None or now - self.last_heartbeat >= self.heartbeat_s):
+            # The agent's own liveness signal (without it the server would report the agent itself as silent).
+            self.last_heartbeat = now
+            self.enqueue(self.id.emit("EDGE_HEARTBEAT", {"pending": self.pending(), "delivered": self.delivered, "refused_buffer_full": self.refused,
+                                                         "link": "DOWN" if self.down_since is not None else "UP", "transport": self.transport.name}))
         sent = 0
         with self.lock:
             while True:

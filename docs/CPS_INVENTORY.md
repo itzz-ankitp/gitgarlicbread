@@ -45,10 +45,17 @@ and cannot be enrolled or reported as PHYSICAL.
 * Offline-verifiable unlock authorisations (`GP-UNLOCK-v1`) and signed page-serial associations
   (`GP-PAGE-SERIAL-v1`), using the new `custody_sign` key.
 * Edge store-and-forward buffer with bounded size, and the transports:
-  * MQTT, verified only for broker-down behaviour; a live Mosquitto was not exercised
+  * MQTT: **verified against a live, authenticated Mosquitto 2.0.20**. Anonymous and wrong-password
+    clients are refused, and the write-only ACL holds. Two real broker outages (60 s and 70 s) lost
+    nothing: 189/189 events per device, with re-sent duplicates suppressed. A silent-device alert
+    fired during the outage. With the reconnect backoff capped, delivery resumes about 2 s after the
+    broker returns (it was about 56 s before the fix).
   * HTTP, verified for 503 / database-down behaviour
 * Evidence content-addressed storage, hash verification and budget refusal.
-  * MinIO adapter: **unverified**; the code is written and the client library installed.
+  * S3 adapter (`MinioEvidenceStore`, S3 API): **verified against SeaweedFS 3.80**. An IQ capture was
+    stored in the bucket, its hash verified, and tampering inside S3 was detected (download refused,
+    HTTP 409). MinIO itself could not be pulled: it is no longer published on Docker Hub, and Quay
+    requires login. The S3 store has **no byte budget** (only the local store has one).
 * The DSP pipeline, sweep coverage accounting, LO dithering, image rejection and floor-rise detection.
 * Reproducible dataset generation and evaluation. The figures come from simulated data only.
 * RT-14 against the existing release guard: verified on a real SEALED exam, in both the test suite

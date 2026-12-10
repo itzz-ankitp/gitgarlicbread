@@ -82,6 +82,11 @@ def evaluate(db: Session, row: CpsEvent, scenario_run: str | None = None) -> lis
     out: list[CpsAlert] = []
     if st in REJECTION_RULES:
         rule, sev, title = REJECTION_RULES[st]
+        # One alert per device and rule per minute; every rejected event is still stored as evidence.
+        q = select(CpsAlert.id).where(CpsAlert.rule == rule, CpsAlert.device_id == row.device_id, CpsAlert.created_at > time.time() - 60)
+        q = q.where(CpsAlert.scenario_run == scenario_run) if scenario_run else q.where(CpsAlert.scenario_run.is_(None))
+        if db.execute(q.limit(1)).first() is not None:
+            return []
         out.append(_alert(db, row, rule=rule, severity=sev, control="PREVENTED", title=f"{title} ({row.device_id})",
                           detail="; ".join(json.loads(row.flags_json)),
                           interpretation="The event was stored as rejected input and had no effect on custody state.", scenario_run=scenario_run))

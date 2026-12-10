@@ -26,6 +26,10 @@ REPLAY_AFTER_S = 300  # a duplicate arriving this long after the original is tre
 MAX_PAYLOAD_BYTES = 64 * 1024
 
 _enroll_nonces: dict[str, float] = {}
+# Rejected input is always STORED (evidence), but its audit record is throttled per (device, status) so a flood of
+# junk on the open ingest endpoint cannot multiply into audit-log growth. Per process; the summary carries the count.
+_reject_audit: dict[tuple, list] = {}
+REJECT_AUDIT_WINDOW_S = 60
 
 
 class DeviceError(Exception):
@@ -135,8 +139,15 @@ def ingest(db: Session, raw: dict | DeviceEvent, *, transport: str = "DIRECT", s
 
         alerts = rules.evaluate(db, row, scenario_run=scenario_run)
     if not status.startswith("ACCEPTED") and status != "DUPLICATE_SUPPRESSED":
-        audit.record(db, "cps.event.rejected", actor_label="device-middleware", entity_type="cps_event", entity_id=ev.event_id[:64],
-                     outcome="REJECTED", details={"status": status, "device_id": ev.device_id[:64], "seq": ev.sequence_number, "scenario_run": scenario_run})
+        k = (str(ev.device_id)[:64], status)
+        last, suppressed = _reject_audit.get(k, [0.0, 0])
+        if time.time() - last >= REJECT_AUDIT_WINDOW_S:
+            audit.record(db, "cps.event.rejected", actor_label="device-middleware", entity_type="cps_event", entity_id=ev.event_id[:64],
+                         outcome="REJECTED", details={"status": status, "device_id": ev.device_id[:64], "seq": ev.sequence_number,
+                                                      "scenario_run": scenario_run, "similar_rejections_not_individually_audited": suppressed})
+            _reject_audit[k] = [time.time(), 0]
+        else:
+            _reject_audit[k] = [last, suppressed + 1]
     view = event_view(row)
     bus.publish("event", view)
     return {"status": status, "flags": flags, "event": view, "alerts": alerts}

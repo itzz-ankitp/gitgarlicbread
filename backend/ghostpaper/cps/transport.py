@@ -77,6 +77,9 @@ class MqttTransport(NetworkAdapter):
         if tls_ca:
             self.c.tls_set(ca_certs=tls_ca, certfile=cert[0] if cert else None, keyfile=cert[1] if cert else None,
                            tls_version=ssl.PROTOCOL_TLS_CLIENT)
+        # paho's default reconnect backoff grows to 120 s; measured against a real Mosquitto restart it delayed
+        # resumption by ~56 s. Cap it so buffered events drain within seconds of the broker returning.
+        self.c.reconnect_delay_set(min_delay=1, max_delay=5)
         self.host, self.port, self.prefix = host, port, topic_prefix
         self.connected = False
 

@@ -8,15 +8,18 @@ actually executed; anything not executed is listed as such.
 | Suite | Result |
 |---|---|
 | New CPS tests: `tests/test_cps_rf.py`, `test_cps_middleware.py`, `test_cps_twins_lab.py` (final code, A100 attached, `GP_HW_A100=1`) | 76 passed, 1 skipped (the "no hardware attached" test, correctly skipped with the A100 present); includes 2 hardware tests |
-| Full backend suite on SQLite (existing 200 + CPS) | 271 passed, 2 skipped (9 min 46 s). Run before the hardware-driven fixes; the CPS suites were re-run on the final code (row above). PostgreSQL run: **not repeated** for this extension. |
+| Full backend suite on SQLite | 282 passed, 3 skipped (11 min 49 s; the 3 skips are hardware-gated). It started before the last two sentinel changes (antenna-grouped shuffle, injected start time); those were covered by the CPS suites re-run afterwards (81 passed, 3 skipped) and by the 2 A100 hardware tests. |
+| Full backend suite on PostgreSQL 16 | 274 passed, 3 skipped (22 min 15 s), throwaway container. The suites changed afterwards (audit fork fix, CPS) were re-run on PostgreSQL: 94 passed, 3 skipped. |
 | Frontend typecheck (`tsc -b --noEmit`) | clean |
 | Frontend unit tests (vitest) | 9 passed, with Python ↔ TypeScript cross-language vectors (`cross_vectors.py check`: PASS) |
 | Production build (`vite build`) | succeeds |
 | Browser smoke test (Playwright, live dev stack): 7 security-operations pages + 390 px phone width | all 7 render with the live SSE link; no horizontal scroll; no page errors |
 | `docker compose ... -f docker-compose.sim.yml config` | valid; fails closed without secrets |
 | A100 hardware tests (`GP_HW_A100=1`) | 2 passed on S/N A110261A013. Live PHYSICAL sentinel via the API: 22 sweeps, 364 dwells, 0 overflows, 0 faults |
-| Docker images build/run | **not run** |
-| Live Mosquitto broker, MinIO, Open5GS/UERANSIM | **not run** (broker-down, DB-down and simulated-UE paths are tested) |
+| Docker images build/run | **Built** (API 1.6 GB, web 75.5 MB). The full `docker-compose.sim.yml` stack ran: 7 containers, API as uid 10001, login and SSE through nginx, the edge-sim container enrolled and published over authenticated MQTT (22 events verified), container audit VALID. Not re-run after the final sentinel changes. |
+| Live Mosquitto 2.0.20 | **Verified** (isolated stack): anonymous and wrong-password clients refused; write-only ACL held. Two real broker outages (70 s, 60 s): 0 events lost (189/189 per device), duplicates suppressed, `DEVICE_SILENT` during the outage. Resumption after the broker returns: ~56 s, then ~2 s after the backoff fix. |
+| S3 evidence store | **Verified against SeaweedFS 3.80** (MinIO images are no longer on Docker Hub; Quay needs login): capture stored in the bucket, hash verified, tampering in S3 detected, download refused (409). Inside the compose stack the S3 path was **not** confirmed: the twin produced no detection there, which led to finding the strobing defect. |
+| Open5GS / UERANSIM | **not run** (simulated-UE transport tested) |
 
 Coverage of the requested test areas:
 
@@ -108,6 +111,22 @@ model is needed.
     de-duplication were added.
 12. **Liveness re-alerting** for a deliberately stopped sensor every 3 minutes. Stopped sensors are
     now skipped, and each silence episode alerts once.
+13. **Audit verifier could not see forks (pre-existing; in the P1-3 remediation code).** Witness records
+    were kept in a dict keyed by seq, so a later record masked a conflicting earlier one. The verifier now
+    keeps all records and reports FORK. New regression test. The demo ledger correctly reads INVALID (FORK
+    from seq 56) after this session's contamination.
+14. **Sentinel stop race on hardware.** The radio was closed while a worker thread was still reading.
+15. **Reseed left the sensor key's sequence counter**, which would have produced a fake gap of about 2,000
+    events. The chain now restarts on re-enrolment.
+16. **MQTT reconnect backoff:** paho's default (up to 120 s) delayed resumption by about 56 s. Capped at 5 s.
+17. **Edge agent reported silent by design**, because it had no heartbeat. A signed `EDGE_HEARTBEAT` is
+    now sent every 30 s.
+18. **Ingest flood amplification:** every junk event wrote an audit record and an alert. Now each is
+    throttled per (device, status/rule) per 60 s; all events are still stored.
+19. **Stroboscopic blindness.** A periodic emitter whose period divides the revisit time could be invisible
+    forever. Fixed with a shuffled order and jitter; regression test at 5 phases.
+20. **Injected twin emitters kept a stale start time across restarts.**
+21. **`docker-compose.sim.yml` used a MinIO image that no longer exists.** Switched to SeaweedFS.
 
 ## Incident during this work: demo audit ledger now reads INVALID
 

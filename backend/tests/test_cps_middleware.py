@@ -47,6 +47,9 @@ def test_valid_event_accepted_and_chained(env):
 
 
 def test_forged_signature_rejected_and_preserved(env):
+    from ghostpaper.cps import middleware as _m
+
+    _m._reject_audit.clear()
     d = _dev()
     _send(_tel(d))
     from ghostpaper.cps.devices import DeviceIdentity
@@ -239,7 +242,7 @@ def test_mqtt_broker_down_keeps_events_buffered(env):
     agent = _agent(env, MqttTransport("127.0.0.1", 1), lock)  # nothing listens on port 1
     agent.enqueue(_tel(lock))
     r = agent.flush()
-    assert r["link"] == "DOWN" and r["pending"] == 1 and "unreachable" in r["error"]
+    assert r["link"] == "DOWN" and r["pending"] == 2 and "unreachable" in r["error"]  # the event + the agent's heartbeat
 
 
 def test_backend_database_down_keeps_events_buffered(env):
@@ -250,7 +253,7 @@ def test_backend_database_down_keeps_events_buffered(env):
     agent = _agent(env, HttpTransport("http://gp/api/cps/ingest", client=client), lock)
     agent.enqueue(_tel(lock))
     r = agent.flush()
-    assert r["link"] == "DOWN" and r["pending"] == 1 and "503" in r["error"]
+    assert r["link"] == "DOWN" and r["pending"] == 2 and "503" in r["error"]  # the event + the agent's heartbeat
 
 
 def test_http_ingest_endpoint_verifies_signatures(seeded):
@@ -327,3 +330,42 @@ def test_deliberately_stopped_sensor_is_not_reported_silent(env):
     _send(d.emit("SDR_STATUS", {"state": "STOPPED"}), received=T0 + 1)
     with db_session() as db:
         assert check_liveness(db, now=T0 + 3600, silent_after_s=180) == []
+
+
+def test_edge_agent_heartbeat_keeps_agent_alive_but_not_through_an_outage(env):
+    from ghostpaper.cps.rules import check_liveness
+    from ghostpaper.cps.transport import DirectTransport, SimulatedLinkTransport
+
+    t = {"now": T0}
+    clock = lambda: t["now"]
+    edge = _dev(dtype="EDGE_AGENT", name="edge-1", clock=clock)
+    link = SimulatedLinkTransport(DirectTransport(lambda evs, n: [{"event_id": e["event_id"], "status": _send(e, received=t["now"], transport=n)["status"]} for e in evs]),
+                                  outages=[(T0 + 600, T0 + 1200)], clock=clock)
+    agent = _agent(env, link, edge)
+    for k in range(0, 600, 30):  # healthy link: heartbeats every 30 s
+        t["now"] = T0 + k
+        agent.flush()
+    with db_session() as db:
+        assert check_liveness(db, now=T0 + 600, silent_after_s=180) == []
+    for k in range(600, 1000, 30):  # outage: heartbeats are buffered, so the server sees silence
+        t["now"] = T0 + k
+        agent.flush()
+    with db_session() as db:
+        a = check_liveness(db, now=T0 + 1000, silent_after_s=180)
+        assert [x["device_id"] for x in a] == ["edge-1"]
+
+
+def test_junk_flood_is_stored_but_does_not_multiply_alerts_or_audit(env):
+    from ghostpaper.cps.devices import DeviceIdentity
+    from ghostpaper.models import AuditEvent
+
+    d = _dev()
+    fake = DeviceIdentity("lock-1", "SMART_LOCK", "SIMULATED", clock=lambda: T0)
+    with db_session() as db:
+        a0 = db.execute(select(AuditEvent)).scalars().all().__len__()
+    for _ in range(40):
+        assert _send(fake.emit("LOCK_OPENED", {"authorized": True}))["status"] == "REJECTED_BAD_SIGNATURE"
+    with db_session() as db:
+        assert len(db.execute(select(CpsEvent).where(CpsEvent.verification_status == "REJECTED_BAD_SIGNATURE")).scalars().all()) == 40
+        assert len(db.execute(select(CpsAlert).where(CpsAlert.rule == "FORGED_DEVICE_EVENT")).scalars().all()) == 1
+        assert len(db.execute(select(AuditEvent)).scalars().all()) - a0 == 1

@@ -21,13 +21,13 @@ cd backend && GP_ADMIN_PASSWORD=ghostpaper-demo env -u PYTHONPATH .venv/bin/pyth
 ```bash
 docker run --rm -v $PWD/deploy/mosquitto:/m eclipse-mosquitto:2.0.20 sh -c \
   'mosquitto_passwd -b -c /m/passwd ghostpaper-bridge "$P" && mosquitto_passwd -b /m/passwd gp-edge "$P"' # with P=<mqtt password>
-GP_DB_PASSWORD=... GP_BEACON_TOKEN=... GP_MQTT_PASSWORD=... GP_MINIO_PASSWORD=... \
+GP_DB_PASSWORD=... GP_BEACON_TOKEN=... GP_MQTT_PASSWORD=... GP_S3_SECRET=... \
   docker compose -f docker-compose.yml -f docker-compose.demo.yml -f docker-compose.sim.yml up --build
 ```
 This brings up:
 * PostgreSQL, the beacon, the API, nginx (:8080)
 * Mosquitto: authenticated, anonymous access disabled, with an ACL
-* MinIO for evidence objects
+* an S3 evidence store (SeaweedFS 3.80; MinIO no longer ships community images on Docker Hub)
 * `edge-sim`: lock and reader twins publishing signed events over MQTT
 
 The compose file validates with `docker compose config`. **The images were not built or run

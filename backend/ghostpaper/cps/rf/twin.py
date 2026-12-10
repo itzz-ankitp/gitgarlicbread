@@ -217,4 +217,6 @@ class SimulatedSDR(SDRAdapter):
     def status(self) -> dict:
         return {"connected": self.is_open, "source_mode": self.source_mode, "label": self.device_label, "config": self.cfg.as_dict(),
                 "sim_time_s": round(self.t, 4), "counters": dict(self.counters), "temperature_c": None,
+                "emitters": [{"label": e.label, "kind": e.kind, "freq_hz": e.freq_hz, "power_dbm_sim": e.power_dbm, "start_s": round(e.start_s, 4),
+                              "duty": e.duty} for e in self.emitters],
                 "temperature_note": "not modelled by the twin"}
