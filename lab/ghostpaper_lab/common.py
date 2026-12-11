@@ -20,7 +20,7 @@ if (_BACKEND / "ghostpaper" / "crypto").is_dir() and str(_BACKEND) not in sys.pa
 from ghostpaper.crypto import primitives as P  # noqa: E402
 from ghostpaper.crypto import protocol as proto  # noqa: E402
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 BEACON_PORT = 47811
 ADMIN_PORT = 7700
 NODE_API_PORT = 7701
@@ -80,6 +80,16 @@ def pairing_code(master_pk: bytes, cert_fp: str, node_pk: bytes) -> str:
 
 def req_message(method: str, path: str, ts: int, nonce: str, body: bytes) -> bytes:
     return f"GP-LAB-REQ-v1|{method}|{path}|{ts}|{nonce}|{sha256(body).hex()}".encode()
+
+
+def receipt_code(exam_id, roll: str, seq: int, head: str) -> str:
+    """Code shown to the candidate at submission and written on the signed attendance sheet.
+    It fingerprints the candidate's whole answer chain (60 bits), so nobody operating the lab -
+    and no file built later - can change, drop or add an answer without the codes disagreeing."""
+    import base64
+    d = sha256(f"GP-LAB-RECEIPT-v1|{exam_id}|{roll}|{seq}|{head}".encode())
+    c = base64.b32encode(d).decode()[:12]
+    return f"{c[:4]}-{c[4:8]}-{c[8:]}"
 
 
 def answer_message(ev: dict) -> bytes:

@@ -457,3 +457,99 @@ def test_portable_pendrive_sets_up_a_new_master(tmp_path, monkeypatch):
         with pytest.raises(V.VaultError):
             V.open_vault(vp, usb / V.USB_FILE, PASS)
         assert V.open_vault(vp, usb / V.USB_FILE, "a brand new passphrase").secrets["lab_name"] == "Lab 7"
+
+
+def test_board_detects_tampering_fabrication_and_recovers_from_station_journal(lab):
+    """What a dishonest lab master could do to the response file, and how the board catches it."""
+    import copy
+
+    from ghostpaper.keystore import get_keystore
+    from ghostpaper_lab import board
+    from ghostpaper_lab.common import receipt_code
+
+    m, adm, (n1, k1), (n2, k2) = lab["m"], lab["adm"], lab["nodes"][0], lab["nodes"][1]
+    srv = lab["srv"]
+    approve_all(lab)
+    adm("roster", {"csv": ROSTER})
+    adm("central", {"url": srv["url"], "username": "centre-c001", "password": "ghostpaper-demo"})
+    adm("provision", {"exam_id": srv["exam_id"]})
+    adm("release/online")
+    adm("exam/start", {"duration_min": 30})
+    wait(lambda: kiosk(k2, "/api/status")[1].get("exam", {}).get("state") == "RUNNING")
+    sheet = {}
+    for (n, k), roll, dob in (((n1, k1), "NEET001", "14-03-2008"), ((n2, k2), "NEET002", "2007-11-02")):
+        kiosk(k, "/api/login", {"roll": roll, "dob": dob})
+        for q in kiosk(k, "/api/paper", {})[1]["questions"][:4]:
+            kiosk(k, "/api/answer", {"q": q["n"], "opt": q["options"][0]["i"]})
+        r = kiosk(k, "/api/submit", {})[1]
+        shown = kiosk(k, "/api/status")[1]["session"]["receipt"]  # what the candidate copies onto the sheet
+        assert shown == r["receipt"]
+        sheet[roll] = shown
+    sheet_csv = "roll,receipt\n" + "".join(f"{r},{c}\n" for r, c in sheet.items())
+    adm("exam/end")
+    st, r = adm("export", {"dir": str(lab["tmp"])})
+    f, ex = Path(r["file"]), m.st["exam"]
+    sk, pk = get_keystore().dh_secret(), get_keystore().public("release_dh")
+    o = board.open_export(f, sk, ex["exam_id"], 1)
+    assert board.check(o["signed"], sheet_csv)["verdict"] == "OK"
+
+    # 1. change any byte of the sealed file -> it no longer opens
+    raw = bytearray(f.read_bytes())
+    raw[len(raw) // 2] ^= 1
+    (lab["tmp"] / "flipped.gpsealed").write_bytes(raw)
+    with pytest.raises(ValueError):
+        board.open_export(lab["tmp"] / "flipped.gpsealed", sk, ex["exam_id"], 1)
+
+    def forge(bundle):
+        """The master builds a brand-new, perfectly sealed and signed file (it can: sealing uses the board's PUBLIC key)."""
+        fake_station = P.SigningKey.generate()
+        for s in bundle["stations"]:
+            s["pk"] = b64e(fake_station.public)
+        for s in bundle["sessions"]:
+            head, ans = L.GENESIS, {}
+            for ev in s["events"]:
+                ev["prev"] = head
+                ev["sig"] = b64e(fake_station.sign(answer_message(ev)))
+                head = sha256(answer_message(ev)).hex()
+                if ev["opt"] is None:
+                    ans.pop(str(ev["q"]), None)
+                else:
+                    ans[str(ev["q"])] = ev["opt"]
+            s["head"], s["answers"] = head, ans
+            s["seq"] = s["events"][-1]["seq"] if s["events"] else 0
+            s["receipt"] = receipt_code(bundle["exam_id"], s["roll"], s["seq"], head)
+        signed = {"bundle": bundle, "sig": b64e(m.signer.sign(b"GP-LAB-EXPORT-v1|" + canonical_json(bundle)))}
+        blob = P.seal(pk, canonical_json(signed), f"ghostpaper/cbt-responses/v1|{ex['exam_id']}|1".encode())
+        p = lab["tmp"] / "forged.gpsealed"
+        p.write_bytes(blob)
+        return board.check(board.open_export(p, sk, ex["exam_id"], 1)["signed"], sheet_csv)
+
+    base = o["signed"]["bundle"]
+    # 2. one answer changed, everything re-signed consistently -> signatures pass, receipt does not
+    b2 = copy.deepcopy(base)
+    s1 = next(s for s in b2["sessions"] if s["roll"] == "NEET001")
+    s1["events"][0]["opt"] = (s1["events"][0]["opt"] + 1) % 4
+    r2 = forge(b2)
+    assert r2["candidates"]["NEET001"]["chain_and_signatures"] and r2["verdict"] == "REJECT"
+    assert any("NEET001" in p and "changed" in p for p in r2["problems"])
+    # 3. a candidate left out of the file
+    b3 = copy.deepcopy(base)
+    b3["sessions"] = [s for s in b3["sessions"] if s["roll"] != "NEET002"]
+    r3 = forge(b3)
+    assert r3["verdict"] == "REJECT" and r3["missing_from_file"] == ["NEET002"]
+    # 4. last answer quietly dropped
+    b4 = copy.deepcopy(base)
+    s1 = next(s for s in b4["sessions"] if s["roll"] == "NEET001")
+    s1["events"] = s1["events"][:-1]
+    assert forge(b4)["verdict"] == "REJECT"
+
+    # 5. file deleted -> each station's own signed journal rebuilds the candidate's answers and receipt
+    info = n1.export_journal(lab["tmp"] / "recovery")
+    pub = json.loads((lab["tmp"] / "recovery" / f"station-{n1.node_id}.pub.json").read_text())
+    j = next((lab["tmp"] / "recovery").glob("station-*-journal-*NEET001.jsonl"))
+    head = L.GENESIS
+    events = [json.loads(x) for x in j.read_text().splitlines() if x.strip()]
+    for ev in events:
+        assert ev["prev"] == head and P.ed25519_verify(b64d(pub["ed25519_pk"]), answer_message(ev), b64d(ev["sig"]))
+        head = sha256(answer_message(ev)).hex()
+    assert info["journals"] == 1 and receipt_code(ex["exam_id"], "NEET001", events[-1]["seq"], head) == sheet["NEET001"]

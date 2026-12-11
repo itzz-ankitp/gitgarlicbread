@@ -26,7 +26,7 @@ import ssl
 from . import ledger as L
 from . import net, vault as V
 from .central import Central, CentralError
-from .common import ADMIN_PORT, NODE_API_PORT, WEB, Log, P, answer_message, b64d, b64e, canonical_json, now, pairing_code, proto, read_json, sha256, write_private
+from .common import ADMIN_PORT, NODE_API_PORT, WEB, Log, P, answer_message, receipt_code, b64d, b64e, canonical_json, now, pairing_code, proto, read_json, sha256, write_private
 from .roster import Roster, norm_roll
 
 OFFLINE_AFTER_S = 15
@@ -391,8 +391,8 @@ class Master:
         bundle = {"format": "ghostpaper/cbt-responses/v1", "lab_id": self.lab_id, "lab_name": self.lab_name, "exam_id": ex["exam_id"],
                   "centre_id": h["centre_id"], "paper_id": ex["paper_id"], "paper_hash": h["paper_hash"], "master_pk": b64e(self.signer.public),
                   "stations": [{k: v[k] for k in ("node_id", "pk", "seat", "hostname")} for v in self.st["stations"].values() if v["status"] == "APPROVED"],
-                  "sessions": [{k: v[k] for k in ("roll", "name", "node_id", "seat", "login_at", "submitted_at", "answers", "events", "head")}
-                               for v in self.st["sessions"].values()],
+                  "sessions": [{**{k: v[k] for k in ("roll", "name", "node_id", "seat", "login_at", "submitted_at", "answers", "events", "head", "seq")},
+                                "receipt": receipt_code(ex["exam_id"], v["roll"], v["seq"], v["head"])} for v in self.st["sessions"].values()],
                   "ledger_head": self.ledger.head, "ledger_seq": self.ledger.seq, "created": now()}
         sig = self.signer.sign(b"GP-LAB-EXPORT-v1|" + canonical_json(bundle))
         signed = canonical_json({"bundle": bundle, "sig": b64e(sig)})
@@ -579,8 +579,10 @@ class Master:
         sess = self._sess(st, b.get("roll"))
         if not sess["submitted_at"]:
             sess["submitted_at"] = now()
-            self.ledger.append("RESPONSES_SUBMITTED", {"roll": sess["roll"], "seat": st["seat"], "answered": len(sess["answers"]), "head": sess["head"]})
-        return {"submitted_at": sess["submitted_at"], "answered": len(sess["answers"])}
+            code = receipt_code(self.st["exam"]["exam_id"], sess["roll"], sess["seq"], sess["head"])
+            self.ledger.append("RESPONSES_SUBMITTED", {"roll": sess["roll"], "seat": st["seat"], "answered": len(sess["answers"]), "head": sess["head"], "receipt": code})
+        return {"submitted_at": sess["submitted_at"], "answered": len(sess["answers"]),
+                "receipt": receipt_code(self.st["exam"]["exam_id"], sess["roll"], sess["seq"], sess["head"])}
 
     # ------------------------------------------------------------------ console view
     def view(self, token: str | None = None) -> dict:
@@ -597,7 +599,8 @@ class Master:
             for v in sorted(self.st["stations"].values(), key=lambda x: (x["status"] != "PENDING", x["seat"] or "zz", x["node_id"])):
                 sess = self.st["sessions"].get(v.get("candidate") or "")
                 stations.append({**{k: v.get(k) for k in ("node_id", "status", "seat", "hostname", "ip", "code", "online", "last_seen", "lockdown", "findings")},
-                                 "candidate": {"roll": sess["roll"], "name": sess["name"], "answered": len(sess["answers"]), "submitted": bool(sess["submitted_at"])} if sess else None,
+                                 "candidate": {"roll": sess["roll"], "name": sess["name"], "answered": len(sess["answers"]), "submitted": bool(sess["submitted_at"]),
+                                               "receipt": receipt_code(ex["exam_id"], sess["roll"], sess["seq"], sess["head"]) if sess["submitted_at"] else None} if sess else None,
                                  "pending_commands": len(v.get("commands", []))})
             return {**base, "lab": {"id": s["lab_id"], "name": s["lab_name"], "fingerprint": self.cert_fp, "master_pk": b64e(self.signer.public),
                                     "port": self.node_port, "usb": str(self.usb_file)},

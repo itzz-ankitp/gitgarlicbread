@@ -158,3 +158,17 @@ Evidence: 100 minutes of real dspR-A100 monitoring on one bench (20,083 detectio
 - `rfkill`, `udevadm`, `sysctl` and `systemctl` on real hardware. In containers they were reported as missing (PARTIAL), not silently ignored.
 - Scale: tested with 3 stations. Expected fine for a 60–100-seat lab (each station sends a heartbeat every 3 s plus small answer messages), but not measured.
 - The central server does not yet import the sealed response file. The format and its verification are implemented and tested on the lab side.
+
+## 6. Can the lab master tamper with or delete the response file? (added in 1.0.2)
+
+| What a dishonest lab master does | What happens | Test |
+|---|---|---|
+| Changes any byte of the sealed file | It no longer opens (authenticated encryption) | pass |
+| Builds a brand-new file (possible, because sealing uses the board's *public* key) with one answer changed, re-signing everything with keys it made up | Signatures and chains check out, but the candidate's **receipt code** from the signed attendance sheet does not match: REJECT | pass |
+| Leaves a candidate out | Candidate is on the attendance sheet but missing from the file: REJECT | pass |
+| Quietly drops a candidate's last answer | Receipt mismatch: REJECT | pass |
+| Deletes the file | Cannot be prevented by software. Every station's own signed journal (`gp-lab-node export-journal`) rebuilds that candidate's answers, and they reproduce the same receipt code | pass |
+
+Before 1.0.2, a fabricated file re-signed with invented station keys would have passed, because the master itself writes the list of station keys into the file. The receipt code closes that gap: it is anchored outside the lab software, on paper the candidate signs. The board-side check is `gp-lab-master verify-export FILE --release-key KEY --exam-id N --centre-id N --sheet receipts.csv`.
+
+Still to do: the station public keys could also be registered with the board at pairing time, and the export hash could be sent to the board automatically when the lab is online.

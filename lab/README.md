@@ -8,8 +8,8 @@ The question paper is still generated, sealed and released by Ghost Paper exactl
 
 | Computer | Command |
 |---|---|
-| Lab master (1 per lab) | `sudo apt install ./ghostpaper-lab-common_1.0.1_all.deb ./ghostpaper-lab-master_1.0.1_all.deb` |
-| Every exam station | `sudo apt install ./ghostpaper-lab-common_1.0.1_all.deb ./ghostpaper-lab-node_1.0.1_all.deb` |
+| Lab master (1 per lab) | `sudo apt install ./ghostpaper-lab-common_1.0.2_all.deb ./ghostpaper-lab-master_1.0.2_all.deb` |
+| Every exam station | `sudo apt install ./ghostpaper-lab-common_1.0.2_all.deb ./ghostpaper-lab-node_1.0.2_all.deb` |
 
 The packages need only `python3` and `python3-cryptography`, which ship with Ubuntu 24.04, plus `nftables`. On stations, `gnome-kiosk-script-session` and `firefox` are recommended; they provide the kiosk screen.
 
@@ -37,7 +37,7 @@ The pendrive holds a random 256-bit secret; the passphrase is stretched with scr
 7. **Encrypted paper:** click **Download** before exam day, or **Import file** from a pendrive. It cannot be opened yet.
 8. **At time T:** click **Fetch release** (online), or **Enter SMS code** (offline, 148 bytes). The paper opens only if 3 of 5 trustees signed the release.
 9. **Start the examination.** Candidates sign in with their roll number and date of birth (plus the access code if you issued one), at their own seat.
-10. **End**, then **Export to pendrive**. The export is a sealed file only the Ghost Paper release service can open, together with the lab ledger.
+10. **End**, then **Export to pendrive**. The export is a sealed file only the Ghost Paper release service can open, together with the lab ledger. Send its SHA-256 (shown on screen) to the exam board straight away, by SMS or phone, so a lost or swapped file is noticed. Collect the attendance sheet with every candidate's receipt code.
 11. After the exam, click **Release lockdown**. Every file the lockdown changed is restored.
 
 ## What protects what
@@ -50,7 +50,8 @@ The pendrive holds a random 256-bit secret; the passphrase is stretched with scr
 | Remote "solver" (AnyDesk, TeamViewer, RustDesk, VNC…) | Firewall allows only the master; integrity monitor raises a CRITICAL alert if such a tool runs |
 | Second screen, capture device, phone tethering, pendrive | Alerts for an extra display, a new USB device or a new network interface; USB storage and network classes refused |
 | Candidate impersonation, sitting at another seat | Roll + DOB (+ access code), seat binding, 5-attempt lock, one station per roll |
-| Answers edited on the master afterwards | Every answer is signed by its station and hash-chained; the exam board re-checks every signature from the export |
+| Answers edited on the master afterwards | Every answer is signed by its station and hash-chained. At submission each candidate sees a **receipt code** (a fingerprint of their whole answer chain) and writes it on the signed attendance sheet. The board runs `gp-lab-master verify-export`: a changed, dropped or added answer, a missing candidate or a fabricated file shows as a mismatch |
+| Response file deleted or lost | Every station keeps its own signed journal: `sudo gp-lab-node export-journal DIR` rebuilds each candidate's answers, which must match the same receipt code |
 | Power or network cut | Answers are journalled on the station first and re-sent; a candidate can move to another station (invigilator action, logged) |
 | Copying from neighbours | Question order and option order are shuffled per candidate (same paper, same marks) |
 | Master compromised | Stations obey only 3 fixed commands (lock down, release lockdown, show message), with no remote command execution |
