@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import integrity, lockdown, net
-from .common import BEACON_PORT, KIOSK_PORT, NODE_API_PORT, WEB, Log, P, answer_message, b64d, b64e, now, pairing_code, read_json, sha256, write_private
+from .common import BEACON_PORT, KIOSK_PORT, NODE_API_PORT, WEB, Log, P, answer_message, receipt_code, b64d, b64e, now, pairing_code, read_json, sha256, write_private
 from .master import _Base
 
 HEARTBEAT_S = 3
@@ -264,13 +264,28 @@ class Node:
             return ex.get("remaining_s")
         return max(0, int(round(self.deadline - time.monotonic())))
 
+    def export_journal(self, out: Path) -> dict:
+        """Copy this station's signed answer journals (recovery copy if the master's export is lost)."""
+        out = Path(out)
+        out.mkdir(parents=True, exist_ok=True)
+        files = sorted(self.ddir.glob("journal-*.jsonl"))
+        name = f"station-{self.node_id}"
+        for f in files:
+            (out / f"{name}-{f.name}").write_bytes(f.read_bytes())
+        (out / f"{name}.pub.json").write_text(json.dumps({"node_id": self.node_id, "ed25519_pk": b64e(self.key.public)}))
+        return {"node_id": self.node_id, "journals": len(files), "dir": str(out)}
+
     def view(self) -> dict:
         with self.lock:
             s = dict(self.status)
             if s.get("exam"):
                 s["exam"] = {**s["exam"], "remaining_s": self._remaining()}
             return {**s, "node_id": self.node_id, "message": self.message, "pending": len(self.outbox), "server_offset": self.offset,
-                    "session": {k: self.session[k] for k in ("roll", "name", "submitted")} if self.session else None}
+                    "session": {**{k: self.session[k] for k in ("roll", "name", "submitted")},
+                                # computed here from this station's own chain, only once every answer is with the master
+                                "receipt": receipt_code((s.get("exam") or {}).get("exam_id"), self.session["roll"], self.session["seq"], self.session["head"])
+                                if not self.outbox and (self.session["submitted"] or (s.get("exam") or {}).get("state") == "ENDED" or (s.get("exam") or {}).get("remaining_s") == 0) else None}
+                    if self.session else None}
 
 
 def _kiosk_handler(n: Node):

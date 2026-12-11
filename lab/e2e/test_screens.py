@@ -78,3 +78,6 @@ def test_candidate_types_and_signs_in(lab):
     assert r.returncode == 0, r.stderr
     got = _json.loads(r.stdout.strip().splitlines()[-1])
     assert got == {"roll": "NEET001", "dob": "14-03-2008", "exam": "Asha Rao"}
+    kiosk(k1, "/api/submit", {})
+    wait(lambda: kiosk(k1, "/api/status")[1]["session"]["receipt"])
+    shoot("10_receipt", f"http://127.0.0.1:{k1}/", w=1280, h=800)

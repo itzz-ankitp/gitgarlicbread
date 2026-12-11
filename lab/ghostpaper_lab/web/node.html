@@ -47,6 +47,7 @@ h1{font:400 40px/1.1 var(--serif);margin:6px 0 10px}h2{font:400 28px var(--serif
 .pal button.v{border-color:#4a514b;color:var(--paper)}.pal button.cur{outline:2px solid var(--paper);outline-offset:1px}
 .legend{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;font-size:13px;color:var(--paper2)}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid}
 .bar{display:flex;gap:12px;align-items:center;padding:14px 28px;border-top:1px solid var(--rule);background:#121513}
+.warn{color:var(--amber)}
 .sync{font-size:14px;margin-right:auto}.sync.ok{color:var(--ok)}.sync.warn{color:var(--amber)}
 .sec{font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--steel);margin:16px 0 4px}
 .overlay{position:fixed;inset:0;background:#000c;display:grid;place-items:center;z-index:9;padding:24px}
@@ -79,7 +80,7 @@ function fmt(s) { if (s == null) return "--:--:--"; const h = Math.floor(s / 360
 
 function renderStatic() {
   const ex = S.exam || {};
-  const key = JSON.stringify([S.phase, S.code, S.seat, ex.state, S.session && S.session.roll, S.session && S.session.submitted, !!paper]);
+  const key = JSON.stringify([S.phase, S.code, S.seat, ex.state, S.session && S.session.roll, S.session && S.session.submitted, S.session && S.session.receipt, !!paper]);
   if (key === lastRender) return false; // redraw only when the screen actually changes, never under the candidate's typing
   lastRender = key;
   const brand = `<div class="mark"><i></i>Ghost Paper <span class="muted" style="font-size:15px;margin-left:6px">exam station</span></div>`;
@@ -109,7 +110,9 @@ function renderStatic() {
   if (S.session.submitted || ex.state === "ENDED" || ex.remaining_s === 0) {
     const n = paper ? Object.keys(paper.answers).length : null;
     paper = null;
-    return screen(`<div class="center"><div class="card">${brand}<div class="lbl">${seat} · ${esc(S.session.roll)}</div><h1>${S.session.submitted ? "Responses submitted" : "Time is over"}</h1><p class="dim">Thank you, ${esc(S.session.name)}. Your responses have been recorded and signed by this station${n != null ? ` (${n} answered)` : ""}. Please remain seated until the invigilator lets you leave.</p></div></div>`);
+    return screen(`<div class="center"><div class="card">${brand}<div class="lbl">${seat} · ${esc(S.session.roll)}</div><h1>${S.session.submitted ? "Responses submitted" : "Time is over"}</h1><p class="dim">Thank you, ${esc(S.session.name)}. Your responses have been recorded and signed by this station${n != null ? ` (${n} answered)` : ""}.</p>
+      ${S.session.receipt ? `<div class="lbl" style="margin-top:18px">Your receipt code</div><div class="code" style="font-size:44px">${esc(S.session.receipt)}</div><p class="dim">Write this code on the attendance sheet next to your signature. It proves exactly which answers were recorded for you; nobody can change them later without this code failing to match.</p>` : `<p class="warn">Saving your last answers… the receipt code appears here in a moment.</p>`}
+      <p class="muted">Please remain seated until the invigilator lets you leave.</p></div></div>`);
   }
   if (ex.state === "UNLOCKED") return screen(`<div class="center"><div class="card">${brand}<div class="lbl">${seat} · ${esc(S.session.roll)}</div><h1>Welcome, ${esc(S.session.name)}</h1><p class="dim">You are signed in. The examination begins when the invigilator starts it. Read the instructions:</p><ul class="dim"><li>Choose one option per question. You can change or clear it until you submit.</li><li>Every answer is saved immediately; a power or network cut does not lose it.</li><li>Use “Mark for review” to come back to a question.</li><li>Submitting is final.</li></ul></div></div>`);
   return null;

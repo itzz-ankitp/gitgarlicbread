@@ -36,6 +36,12 @@ def master_main(argv=None):
     r.add_argument("--node-port", type=int, default=NODE_API_PORT)
     r.add_argument("--no-browser", action="store_true")
     r.add_argument("--no-beacon", action="store_true", help="do not broadcast (stations use --master HOST)")
+    ve = sub.add_parser("verify-export", help="(exam board) open a sealed response file and check it against the attendance sheet")
+    ve.add_argument("file")
+    ve.add_argument("--release-key", required=True, help="file with the release service's X25519 secret (base64)")
+    ve.add_argument("--exam-id", type=int, required=True)
+    ve.add_argument("--centre-id", type=int, required=True)
+    ve.add_argument("--sheet", help="CSV roll,receipt typed from the signed attendance sheet")
     v = sub.add_parser("verify-ledger", help="check the hash chain of the lab ledger")
     v.add_argument("file", nargs="?")
     a = ap.parse_args(argv)
@@ -65,6 +71,16 @@ def master_main(argv=None):
         except V.VaultError as e:
             sys.exit(str(e))
         print(f"passphrase changed ({n} vault cop{'y' if n == 1 else 'ies'} re-encrypted)")
+    elif a.cmd == "verify-export":
+        from .board import check, open_export
+        from .common import b64d
+        try:
+            o = open_export(Path(a.file), b64d(Path(a.release_key).read_text().strip()), a.exam_id, a.centre_id)
+        except ValueError as e:
+            sys.exit(f"REJECT: {e}")
+        r = check(o["signed"], Path(a.sheet).read_text() if a.sheet else None)
+        print(json.dumps({"file_sha256": o["sha256"], **r}, indent=1))
+        sys.exit(0 if r["verdict"] == "OK" else 2)
     elif a.cmd == "verify-ledger":
         from .ledger import Ledger, verify
         print(json.dumps(verify(Ledger(Path(a.file) if a.file else ddir / "ledger.jsonl").entries()), indent=1))
@@ -89,6 +105,8 @@ def node_main(argv=None):
     ld = sub.add_parser("lockdown", help="apply / revert / show exam lockdown")
     ld.add_argument("action", choices=["apply", "revert", "status", "plan"])
     ld.add_argument("--keep-wifi", action="store_true")
+    ej = sub.add_parser("export-journal", help="copy this station's signed answer journals (recovery copy)")
+    ej.add_argument("dir")
     sub.add_parser("unpair", help="forget the paired lab master")
     sub.add_parser("status")
     a = ap.parse_args(argv)
@@ -116,6 +134,9 @@ def node_main(argv=None):
             print(json.dumps(lockdown.apply(ddir, ips, keep), indent=1))
         else:
             print(json.dumps(lockdown.revert(ddir), indent=1))
+    elif a.cmd == "export-journal":
+        from .node import Node
+        print(json.dumps(Node(ddir, listen_beacons=False).export_journal(Path(a.dir)), indent=1))
     elif a.cmd == "unpair":
         (ddir / "pair.json").unlink(missing_ok=True)
         print("unpaired")
