@@ -553,3 +553,50 @@ def test_board_detects_tampering_fabrication_and_recovers_from_station_journal(l
         assert ev["prev"] == head and P.ed25519_verify(b64d(pub["ed25519_pk"]), answer_message(ev), b64d(ev["sig"]))
         head = sha256(answer_message(ev)).hex()
     assert info["journals"] == 1 and receipt_code(ex["exam_id"], "NEET001", events[-1]["seq"], head) == sheet["NEET001"]
+
+
+def test_attacker_toolkit_is_blocked_before_t(server, tmp_path, monkeypatch):
+    """backend/scripts/attacker.py against a private server: exam sealed, T in 10 min, 2 of 3 trustees signed."""
+    import subprocess
+    import sys as _sys
+
+    import tests.conftest as bc
+
+    bc.make_exam(server, code="ATTACK-T", past=False, minutes=10, approvals=(1, 2))
+    script = Path(__file__).resolve().parents[2] / "backend/scripts/attacker.py"
+    base = [_sys.executable, str(script), "--server", server["url"], "--keys", str(server["tmp"] / "keys")]
+    for cmd in (["before-t"], ["forge-sms"]):
+        r = subprocess.run(base + cmd, capture_output=True, text=True, timeout=120)
+        assert r.returncode == 0 and "SUCCEEDED" not in r.stdout, r.stdout + r.stderr
+        assert "attempts blocked" in r.stdout
+    out = subprocess.run(base + ["before-t"], capture_output=True, text=True, timeout=120).stdout
+    assert "TOO_EARLY" in out or "release epoch not reached" in out
+    assert "not released" in out.lower()
+
+    # lab attacks: rogue station and passphrase guessing against a running lab master
+    usb = tmp_path / "usb"
+    usb.mkdir()
+    M.init(tmp_path / "m", usb, PASS, "Lab", portable=True)
+    ap, np_ = free_port(), free_port()
+    m = M.serve(tmp_path / "m", ap, np_, beacon=False)
+    Admin(ap).unlock(usb / V.USB_FILE)
+    lab_cmd = [_sys.executable, str(script)]
+    # rogue station: the attacker script uses port 7701; point it at this test master by patching nothing - run the function directly
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("attacker", script)
+    atk = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(atk)
+    monkeypatch.setattr(atk.socket, "socket", atk.socket.socket)
+    from ghostpaper_lab import net as _net
+    orig = _net.PinnedClient.__init__
+    monkeypatch.setattr(_net.PinnedClient, "__init__", lambda self, host, port, *a, **k: orig(self, host, np_ if port == 7701 else port, *a, **k))
+    atk.RESULTS.clear()
+    atk.rogue_station(type("A", (), {"lab": "127.0.0.1"})())
+    assert atk.RESULTS and all(ok for _, ok in atk.RESULTS)
+    assert any(s["hostname"] == "rogue-laptop" and s["status"] == "PENDING" for s in m.st["stations"].values())
+    monkeypatch.setenv("GP_LAB_USB_ROOTS", str(tmp_path))  # the console sees the "pendrive" as if it were mounted
+    r = subprocess.run(lab_cmd + ["guess-passphrase", "--console", f"http://127.0.0.1:{ap}"], capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0 and "LOCKED_OUT" in r.stdout, r.stdout + r.stderr
+    m.stop.set()
+    m.node_srv.shutdown()
+    m.admin_srv.shutdown()
