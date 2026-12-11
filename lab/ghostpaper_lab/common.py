@@ -20,7 +20,7 @@ if (_BACKEND / "ghostpaper" / "crypto").is_dir() and str(_BACKEND) not in sys.pa
 from ghostpaper.crypto import primitives as P  # noqa: E402
 from ghostpaper.crypto import protocol as proto  # noqa: E402
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 BEACON_PORT = 47811
 ADMIN_PORT = 7700
 NODE_API_PORT = 7701

@@ -80,7 +80,7 @@ function fmt(s) { if (s == null) return "--:--:--"; const h = Math.floor(s / 360
 function renderStatic() {
   const ex = S.exam || {};
   const key = JSON.stringify([S.phase, S.code, S.seat, ex.state, S.session && S.session.roll, S.session && S.session.submitted, !!paper]);
-  if (key === lastRender && paper) return false;
+  if (key === lastRender) return false; // redraw only when the screen actually changes, never under the candidate's typing
   lastRender = key;
   const brand = `<div class="mark"><i></i>Ghost Paper <span class="muted" style="font-size:15px;margin-left:6px">exam station</span></div>`;
   if (S.phase === "SEARCHING" || !S.phase) return screen(`<div class="center"><div class="card">${brand}<div class="lbl"><span class="pulse"></span>&nbsp; Connecting</div><h1>Looking for the lab master…</h1><p class="dim">This computer is not yet connected to the invigilator's console. Check the network cable. Nothing needs to be done on this screen.</p></div></div>`);

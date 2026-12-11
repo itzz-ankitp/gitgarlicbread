@@ -59,3 +59,22 @@ def test_screens(lab, monkeypatch):
     monkeypatch.setattr(integrity, "remote_access_tools", lambda: [{"code": "REMOTE_ACCESS_TOOL", "severity": "CRITICAL", "detail": "AnyDesk running (pid 4242)"}])
     wait(lambda: any("AnyDesk" in a["msg"] for a in m.st["alerts"]))
     shoot("08_master_running", mu, PASS, h=1100)
+
+
+def test_candidate_types_and_signs_in(lab):
+    """Regression: the sign-in form must survive the 1-second status refresh while a person types."""
+    import json as _json
+    m, adm, (n1, k1) = lab["m"], lab["adm"], lab["nodes"][0]
+    srv = lab["srv"]
+    approve_all(lab)
+    adm("roster", {"csv": ROSTER})
+    adm("central", {"url": srv["url"], "username": "centre-c001", "password": "ghostpaper-demo"})
+    adm("provision", {"exam_id": srv["exam_id"]})
+    adm("release/online")
+    adm("exam/start", {"duration_min": 60})
+    wait(lambda: kiosk(k1, "/api/status")[1].get("exam", {}).get("state") == "RUNNING")
+    js = str(Path(SHOT).with_name("type_login.js"))
+    r = subprocess.run(["node", js, f"http://127.0.0.1:{k1}/", f"{OUT}/09_typed_signin.png"], capture_output=True, text=True, timeout=90)
+    assert r.returncode == 0, r.stderr
+    got = _json.loads(r.stdout.strip().splitlines()[-1])
+    assert got == {"roll": "NEET001", "dob": "14-03-2008", "exam": "Asha Rao"}
