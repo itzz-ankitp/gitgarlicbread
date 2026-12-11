@@ -8,8 +8,8 @@ The question paper is still generated, sealed and released by Ghost Paper exactl
 
 | Computer | Command |
 |---|---|
-| Lab master (1 per lab) | `sudo apt install ./ghostpaper-lab-common_1.0.0_all.deb ./ghostpaper-lab-master_1.0.0_all.deb` |
-| Every exam station | `sudo apt install ./ghostpaper-lab-common_1.0.0_all.deb ./ghostpaper-lab-node_1.0.0_all.deb` |
+| Lab master (1 per lab) | `sudo apt install ./ghostpaper-lab-common_1.0.1_all.deb ./ghostpaper-lab-master_1.0.1_all.deb` |
+| Every exam station | `sudo apt install ./ghostpaper-lab-common_1.0.1_all.deb ./ghostpaper-lab-node_1.0.1_all.deb` |
 
 The packages need only `python3` and `python3-cryptography`, which ship with Ubuntu 24.04, plus `nftables`. On stations, `gnome-kiosk-script-session` and `firefox` are recommended; they provide the kiosk screen.
 
